@@ -102,3 +102,6 @@ select cron.schedule('momo-remind', '*/10 * * * *', $$
     headers := '{"Content-Type":"application/json","apikey":"sb_publishable_BtJWWYyWVOsswrgyqX0J0w_pj771FJy"}'::jsonb,
     body := '{}'::jsonb)
 $$);
+
+-- API sofort über die neuen Funktionen informieren
+notify pgrst, 'reload schema';
