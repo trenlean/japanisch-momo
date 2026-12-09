@@ -1,5 +1,5 @@
 // Momo Japanisch: alles offline verfügbar. Bei Änderungen die Versionsnummer erhöhen.
-const V='momo-v1';
+const V='momo-v2';
 const CORE=['./','./index.html','./app.js','./manifest.json','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon.png',
   './data/kana.json','./data/kanji.json','./data/vocab.json','./data/grammar.json','./data/strokes-kana.json','./data/strokes-n5.json','./data/strokes-n4.json'];
 const LATER=['./data/strokes-n3.json','./data/strokes-n2.json','./data/strokes-n1.json'];
@@ -16,3 +16,8 @@ self.addEventListener('fetch',e=>{
   // Lerndaten und Schriften: erst Speicher, sonst Netz
   e.respondWith(caches.match(r).then(m=>m||fetch(r).then(res=>{if(res.ok||res.type==='opaque'){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp))}return res})));
 });
+// Lern-Erinnerungen
+self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch(x){d={body:e.data?e.data.text():''}}
+  e.waitUntil(self.registration.showNotification(d.title||'Momo Japanisch',{body:d.body||'Zeit für Japanisch!',icon:'icon-192.png',badge:'favicon.png',tag:d.tag||'momo',renotify:true,data:{url:d.url||'./'}}))});
+self.addEventListener('notificationclick',e=>{e.notification.close();const url=(e.notification.data&&e.notification.data.url)||'./';
+  e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(ws=>{for(const w of ws){if('focus' in w){if(w.navigate)w.navigate(url).catch(()=>{});return w.focus()}}return clients.openWindow(url)}))});

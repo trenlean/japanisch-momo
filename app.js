@@ -72,7 +72,7 @@ try{const j=localStorage.getItem(LS);if(j)S=Object.assign(fresh(),JSON.parse(j))
 const chunkOf=id=>{if(id.startsWith('meta'))return 'meta';const it=ITEMS.get(id.startsWith('r:')?id.slice(2):id);return it?(it.l==='kana'?'kana':'n'+it.l):'misc'};
 const CHUNKS=['meta','kana','n5','n4','n3','n2','n1','misc'];
 let dirty=new Set(),db=null,uid=null,saveT=null,writing=Promise.resolve();
-function touch(ch){S.cu[ch]=Date.now();dirty.add(ch);try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}clearTimeout(saveT);saveT=setTimeout(flush,1500)}
+function touch(ch){S.cu[ch]=Date.now();if(ch==='meta'&&typeof reportState==='function')reportState();dirty.add(ch);try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}clearTimeout(saveT);saveT=setTimeout(flush,1500)}
 function chunkData(ch){if(ch==='meta')return {set:S.set,log:S.log};const o={};for(const k in S.srs)if(chunkOf(k)===ch)o[k]=S.srs[k];return o}
 function flush(){
   if(!db||!uid||!dirty.size)return;
@@ -113,6 +113,44 @@ async function connectDb(){
 }
 const logDay=(k,n=1)=>{const d=today();S.log[d]=S.log[d]||{};S.log[d][k]=(S.log[d][k]||0)+n;touch('meta')};
 const L=()=>S.log[today()]||{};
+
+/* ---------- Erinnerungen (Push über Supabase) ---------- */
+const PUSH={url:'https://klexxrnvaglqywzblyna.supabase.co',key:'sb_publishable_BtJWWYyWVOsswrgyqX0J0w_pj771FJy',vapid:'BKq6fYjHzJkj6mnH2R9wQWl4PLstvCBBMcrh28aDII5csw1pbqY7dZaSNGofQtFm2EklUf2UTBEJa1qr13R3drE'};
+const pushRpc=(n,a,keep)=>fetch(PUSH.url+'/rest/v1/rpc/'+n,{method:'POST',keepalive:!!keep,headers:{apikey:PUSH.key,'Content-Type':'application/json'},body:JSON.stringify(a)}).then(r=>{if(!r.ok)throw new Error('Server antwortet nicht ('+r.status+')')});
+const b64u=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushOk=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const remindOn=()=>!!(S.set.remind&&S.set.remind.on)&&pushOk()&&Notification.permission==='granted';
+const tMin=t=>{const [h,m]=String(t||'19:00').split(':').map(Number);return h*60+(m||0)};
+async function getSub(){const reg=await navigator.serviceWorker.ready;return reg.pushManager.getSubscription()}
+async function remindEnable(t){
+  if(!pushOk()){toast(isIOS()&&!standalone()?'Auf dem iPhone zuerst über Teilen → „Zum Home-Bildschirm“ installieren und von dort öffnen':'Dieses Gerät kann keine Benachrichtigungen');return false}
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted'){toast('Benachrichtigungen sind in den Handy-Einstellungen blockiert');return false}
+  try{
+    const reg=await navigator.serviceWorker.ready;
+    const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(PUSH.vapid)});
+    const j=sub.toJSON();let tz='Europe/Berlin';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||tz}catch(e){}
+    await pushRpc('momo_save',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_min:tMin(t),p_tz:tz});
+    S.set.remind={on:true,t};touch('meta');reportState(true);return true;
+  }catch(e){toast('Erinnerung konnte nicht eingerichtet werden: '+(e.message||e));return false}
+}
+async function remindDisable(){
+  S.set.remind=Object.assign({},S.set.remind,{on:false});touch('meta');
+  try{const sub=await getSub();if(sub){await pushRpc('momo_drop',{p_endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe()}}catch(e){}
+}
+let repT=null;
+function reportState(now){
+  clearTimeout(repT);if(!remindOn())return;
+  const go=async()=>{try{const sub=await getSub();if(!sub)return;
+    let last=null;for(const k in S.log){const x=S.log[k];if(((x.r||0)+(x.n||0))>0&&(!last||k>last))last=k}
+    const learnedToday=last===today();const end=dayStart()+(learnedToday?2:1)*DAY;
+    const due=Object.keys(S.srs).filter(id=>S.srs[id][2]<end).length;
+    await pushRpc('momo_state',{p_endpoint:sub.endpoint,p_learned:last,p_due:due,p_streak:streak()},true)}catch(e){}};
+  if(now)go();else repT=setTimeout(go,4000);
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&repT){reportState(true)}});
 
 /* ---------- Abfragen ---------- */
 const rec=id=>S.srs[id];
@@ -510,15 +548,19 @@ function vFortschritt(){
    <label class="set"><span>Neue Inhalte pro Tag</span><select class="sel" id="perDay">${[5,10,15,20,30,40].map(n=>`<option ${S.set.perDay===n?'selected':''}>${n}</option>`).join('')}</select></label>
    <label class="set"><span>Neue Inhalte aus</span><select class="sel" id="lvl"><option value="auto">Automatisch (${LNAME(currentLevel())})</option>${LEVELS.map(l=>`<option value="${l}" ${String(S.set.level)===String(l)?'selected':''}>${LNAME(l)}</option>`).join('')}</select></label>
    <label class="set"><span>Momo spricht<small>Aussprache automatisch abspielen</small></span><input type="checkbox" class="switch" id="auto" ${S.set.auto?'checked':''}></label>
+   <label class="set"><span>Tägliche Erinnerung<small>${remindOn()?'Kommt nur, wenn du an dem Tag noch nicht gelernt hast':isIOS()&&!standalone()?'Auf dem iPhone erst zum Home-Bildschirm hinzufügen':'Benachrichtigung aufs Handy, wenn du noch nicht gelernt hast'}</small></span><input type="checkbox" class="switch" id="rem" ${remindOn()?'checked':''}></label>
+   <label class="set" id="remRow" ${remindOn()?'':'hidden'}><span>Uhrzeit der Erinnerung</span><select class="sel" id="remT">${Array.from({length:35},(_,i)=>{const m=420+i*30,v=pad2(Math.floor(m/60))+':'+pad2(m%60);return `<option ${((S.set.remind&&S.set.remind.t)||'19:00')===v?'selected':''}>${v}</option>`}).join('')}</select></label>
    <label class="set"><span>Umgekehrt abfragen<small>Vokabeln auch Deutsch → Japanisch</small></span><input type="checkbox" class="switch" id="rev" ${S.set.rev?'checked':''}></label>
    <div class="set"><span>Kana schon gelernt?</span><span class="row" style="justify-content:flex-end"><button class="btn sm" data-known="h:">Hiragana kann ich</button><button class="btn sm" data-known="k:">Katakana kann ich</button></span></div>
    <div class="set" style="flex-wrap:wrap"><button class="btn sm" id="exp">Sicherung kopieren</button><button class="btn sm" id="impB">Sicherung einfügen</button><button class="btn sm" id="rst" style="color:var(--red)">Alles zurücksetzen</button></div>
    <div id="impBox" hidden><textarea id="impT" rows="4" style="width:100%;font:14px monospace;border-radius:16px;padding:10px;background:var(--bg);color:var(--ink);border:2px solid var(--line)" placeholder="Sicherung hier einfügen"></textarea><button class="btn sm ind" id="impGo">Wiederherstellen</button></div>
   </section>
-  <p class="small mute" style="margin:0">Dein Fortschritt wird in deinem Konto gespeichert, wenn du angemeldet bist, sonst nur in diesem Browser. Quellen und Lizenzen stehen unter <a href="#grundlagen">Grundlagen</a>.</p>`;
+  <p class="small mute" style="margin:0">Dein Fortschritt wird auf diesem Gerät gespeichert. Mach ab und zu eine Sicherung. Quellen und Lizenzen stehen unter <a href="#grundlagen">Grundlagen</a>.</p>`;
   $('#perDay').onchange=e=>{S.set.perDay=+e.target.value;touch('meta')};
   $('#lvl').onchange=e=>{S.set.level=e.target.value==='auto'||e.target.value==='kana'?e.target.value:+e.target.value;touch('meta');vFortschritt()};
   $('#auto').onchange=e=>{S.set.auto=e.target.checked;touch('meta')};
+  $('#rem').onchange=async e=>{const box=e.target;box.disabled=true;if(box.checked){const ok=await remindEnable($('#remT').value);if(ok)toast('Erinnerung eingeschaltet, täglich um '+$('#remT').value+' Uhr');}else{await remindDisable();toast('Erinnerung ausgeschaltet')}vFortschritt()};
+  $('#remT').onchange=async e=>{if(remindOn()&&await remindEnable(e.target.value))toast('Erinnerung jetzt um '+e.target.value+' Uhr')};
   $('#rev').onchange=e=>{S.set.rev=e.target.checked;if(S.set.rev){let n=0;for(const v of VOCAB)if(S.srs[v.id]&&!S.srs['r:'+v.id]){S.srs['r:'+v.id]=[W[2],D0(3),dayStart()+DAY+(n++%7)*DAY,Date.now(),0,0]}['n5','n4','n3','n2','n1'].forEach(touch)}touch('meta')};
   main.querySelectorAll('[data-known]').forEach(b=>b.onclick=()=>{if(b.dataset.armed){ORDER.kana.filter(i=>i.startsWith(b.dataset.known)&&!S.srs[i]).forEach((i,n)=>{S.srs[i]=[20,4,dayStart()+(5+n%15)*DAY,Date.now(),1,0]});touch('kana');toast('Markiert. Die Zeichen kommen verteilt zur Kontrolle.');vFortschritt()}else{b.dataset.armed=1;b.textContent='Sicher? Nochmal tippen'}});
   $('#exp').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(S));toast('Sicherung kopiert')}catch(e){toast('Kopieren nicht möglich')}};
@@ -535,5 +577,5 @@ function route(){
 window.addEventListener('hashchange',()=>{if($('#sheet').classList.contains('open')){$('#sheet').classList.remove('open');document.body.style.overflow='';sess=null}$('#modal').classList.remove('open');route();window.scrollTo(0,0)});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-loadData().then(()=>{route();connectDb()}).catch(e=>{main.innerHTML=`<p>Die Lerninhalte konnten nicht geladen werden. Bitte lade die Seite neu.</p><p class="small mute">${esc(e.message)}</p>`});
+loadData().then(()=>{route();connectDb();reportState(true)}).catch(e=>{main.innerHTML=`<p>Die Lerninhalte konnten nicht geladen werden. Bitte lade die Seite neu.</p><p class="small mute">${esc(e.message)}</p>`});
 }
