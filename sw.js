@@ -1,9 +1,9 @@
 // Momo Japanisch: alles offline verfügbar. Bei Änderungen die Versionsnummer erhöhen.
-const V='momo-v5';
+const V='momo-v6';
 const CORE=['./','./index.html','./app.js','./manifest.json','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon.png',
   './data/kana.json','./data/kanji.json','./data/vocab.json','./data/grammar.json','./data/strokes-kana.json','./data/strokes-n5.json','./data/strokes-n4.json'];
 const LATER=['./data/strokes-n3.json','./data/strokes-n2.json','./data/strokes-n1.json'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE).then(()=>c.addAll(LATER).catch(()=>{}))));self.skipWaiting()});
+self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE.map(u=>new Request(u,{cache:'reload'}))).then(()=>c.addAll(LATER.map(u=>new Request(u,{cache:'reload'}))).catch(()=>{}))));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{
   const r=e.request;if(r.method!=='GET')return;
@@ -12,7 +12,7 @@ self.addEventListener('fetch',e=>{
   if(u.origin!==location.origin&&!font)return;
   // Seite und Code: erst Netz (Updates kommen sofort), sonst Speicher
   if(u.origin===location.origin&&!u.pathname.includes('/data/')){
-    e.respondWith(fetch(r).then(res=>{if(res.ok){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp))}return res}).catch(()=>caches.match(r,{ignoreSearch:true}).then(m=>m||caches.match('./index.html'))));return}
+    e.respondWith(fetch(r,{cache:'no-cache'}).then(res=>{if(res.ok){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp))}return res}).catch(()=>caches.match(r,{ignoreSearch:true}).then(m=>m||caches.match('./index.html'))));return}
   // Lerndaten und Schriften: erst Speicher, sonst Netz
   e.respondWith(caches.match(r).then(m=>m||fetch(r).then(res=>{if(res.ok||res.type==='opaque'){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp))}return res})));
 });
