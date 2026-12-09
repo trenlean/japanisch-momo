@@ -21,9 +21,11 @@ Bei Änderungen an `data/` die Versionsnummer `V` in `sw.js` erhöhen, sonst beh
 
 Die Datendateien stehen unter den jeweiligen CC BY-SA-Lizenzen.
 
-## Tägliche Erinnerungen (Push)
+## Erinnerungen (Push)
 
-Die App schickt auf Wunsch einmal am Tag eine Benachrichtigung, aber nur, wenn an dem Tag noch nicht gelernt wurde. Dafür läuft im Supabase-Projekt vom Schuldenbuch ein kleiner Zusatz (eigene Tabelle `momo_subs`, eigene Funktion `momo-remind`; die VAPID-Schlüssel werden mitbenutzt).
+Wie bei Duolingo meldet sich Momo automatisch, solange an dem Tag noch nicht gelernt wurde: bis zu 4× am Tag (ca. 9, 13, 18 und 21:30 Uhr, jeden Tag leicht verschoben), mit wechselnden Texten je nach Tageszeit, Serie und fälligen Karten. Nach 3–7 Tagen Pause 2× am Tag, danach 1× am Tag. Sobald gelernt wurde, ist für den Tag Ruhe. Alternativ in der App „Einmal abends“ wählen.
+
+Dafür läuft im Supabase-Projekt vom Schuldenbuch ein kleiner Zusatz (eigene Tabelle `momo_subs`, eigene Funktion `momo-remind`; die VAPID-Schlüssel werden mitbenutzt).
 
 Einmalig einrichten im [Supabase-Dashboard](https://supabase.com/dashboard/project/klexxrnvaglqywzblyna):
 
@@ -31,6 +33,6 @@ Einmalig einrichten im [Supabase-Dashboard](https://supabase.com/dashboard/proje
 2. **Edge Functions** → Deploy a new function → Via Editor → Name `momo-remind` → Inhalt von [`supabase/functions/momo-remind/index.ts`](supabase/functions/momo-remind/index.ts) einfügen → Deploy.
 3. In der Funktion `momo-remind` unter **Details/Settings** „Verify JWT“ (bzw. „Enforce JWT verification“) **ausschalten** und speichern.
 
-Dann in der App unter Profil „Tägliche Erinnerung“ einschalten und Uhrzeit wählen. iPhone: Erinnerungen gehen nur, wenn die App über „Zum Home-Bildschirm“ installiert ist (ab iOS 16.4).
+Dann in der App unter Profil „Erinnerungen“ einschalten. iPhone: geht nur, wenn die App über „Zum Home-Bildschirm“ installiert ist (ab iOS 16.4).
 
-Sofort testen: im SQL Editor `update momo_subs set remind_min = 360, learned_day = null, sent_day = null;` ausführen, spätestens nach 15 Minuten kommt die Benachrichtigung.
+Sofort testen: im SQL Editor `update momo_subs set learned_day = null, sent_day = null, sent_n = 0;` ausführen, innerhalb von 10 Minuten kommt eine Benachrichtigung (zwischen 9 und 24 Uhr).

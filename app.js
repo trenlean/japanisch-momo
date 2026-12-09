@@ -122,9 +122,8 @@ const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platfor
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const pushOk=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const remindOn=()=>!!(S.set.remind&&S.set.remind.on)&&pushOk()&&Notification.permission==='granted';
-const tMin=t=>{const [h,m]=String(t||'19:00').split(':').map(Number);return h*60+(m||0)};
 async function getSub(){const reg=await navigator.serviceWorker.ready;return reg.pushManager.getSubscription()}
-async function remindEnable(t){
+async function remindEnable(mode){
   if(!pushOk()){toast(isIOS()&&!standalone()?'Auf dem iPhone zuerst über Teilen → „Zum Home-Bildschirm“ installieren und von dort öffnen':'Dieses Gerät kann keine Benachrichtigungen');return false}
   const perm=await Notification.requestPermission();
   if(perm!=='granted'){toast('Benachrichtigungen sind in den Handy-Einstellungen blockiert');return false}
@@ -132,8 +131,8 @@ async function remindEnable(t){
     const reg=await navigator.serviceWorker.ready;
     const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(PUSH.vapid)});
     const j=sub.toJSON();let tz='Europe/Berlin';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||tz}catch(e){}
-    await pushRpc('momo_save',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_min:tMin(t),p_tz:tz});
-    S.set.remind={on:true,t};touch('meta');reportState(true);return true;
+    await pushRpc('momo_save',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_mode:mode,p_tz:tz});
+    S.set.remind={on:true,mode};touch('meta');reportState(true);return true;
   }catch(e){toast('Erinnerung konnte nicht eingerichtet werden: '+(e.message||e));return false}
 }
 async function remindDisable(){
@@ -548,8 +547,8 @@ function vFortschritt(){
    <label class="set"><span>Neue Inhalte pro Tag</span><select class="sel" id="perDay">${[5,10,15,20,30,40].map(n=>`<option ${S.set.perDay===n?'selected':''}>${n}</option>`).join('')}</select></label>
    <label class="set"><span>Neue Inhalte aus</span><select class="sel" id="lvl"><option value="auto">Automatisch (${LNAME(currentLevel())})</option>${LEVELS.map(l=>`<option value="${l}" ${String(S.set.level)===String(l)?'selected':''}>${LNAME(l)}</option>`).join('')}</select></label>
    <label class="set"><span>Momo spricht<small>Aussprache automatisch abspielen</small></span><input type="checkbox" class="switch" id="auto" ${S.set.auto?'checked':''}></label>
-   <label class="set"><span>Tägliche Erinnerung<small>${remindOn()?'Kommt nur, wenn du an dem Tag noch nicht gelernt hast':isIOS()&&!standalone()?'Auf dem iPhone erst zum Home-Bildschirm hinzufügen':'Benachrichtigung aufs Handy, wenn du noch nicht gelernt hast'}</small></span><input type="checkbox" class="switch" id="rem" ${remindOn()?'checked':''}></label>
-   <label class="set" id="remRow" ${remindOn()?'':'hidden'}><span>Uhrzeit der Erinnerung</span><select class="sel" id="remT">${Array.from({length:35},(_,i)=>{const m=420+i*30,v=pad2(Math.floor(m/60))+':'+pad2(m%60);return `<option ${((S.set.remind&&S.set.remind.t)||'19:00')===v?'selected':''}>${v}</option>`}).join('')}</select></label>
+   <label class="set"><span>Erinnerungen<small>${remindOn()?'Momo meldet sich, solange du heute noch nicht gelernt hast':isIOS()&&!standalone()?'Auf dem iPhone erst zum Home-Bildschirm hinzufügen':'Momo erinnert dich übers Handy ans Lernen'}</small></span><input type="checkbox" class="switch" id="rem" ${remindOn()?'checked':''}></label>
+   <label class="set" id="remRow" ${remindOn()?'':'hidden'}><span>Wie oft</span><select class="sel" id="remT"><option value="4" ${((S.set.remind&&S.set.remind.mode)||4)==4?'selected':''}>Über den Tag verteilt</option><option value="1" ${(S.set.remind&&S.set.remind.mode)==1?'selected':''}>Einmal abends</option></select></label>
    <label class="set"><span>Umgekehrt abfragen<small>Vokabeln auch Deutsch → Japanisch</small></span><input type="checkbox" class="switch" id="rev" ${S.set.rev?'checked':''}></label>
    <div class="set"><span>Kana schon gelernt?</span><span class="row" style="justify-content:flex-end"><button class="btn sm" data-known="h:">Hiragana kann ich</button><button class="btn sm" data-known="k:">Katakana kann ich</button></span></div>
    <div class="set" style="flex-wrap:wrap"><button class="btn sm" id="exp">Sicherung kopieren</button><button class="btn sm" id="impB">Sicherung einfügen</button><button class="btn sm" id="rst" style="color:var(--red)">Alles zurücksetzen</button></div>
@@ -559,8 +558,8 @@ function vFortschritt(){
   $('#perDay').onchange=e=>{S.set.perDay=+e.target.value;touch('meta')};
   $('#lvl').onchange=e=>{S.set.level=e.target.value==='auto'||e.target.value==='kana'?e.target.value:+e.target.value;touch('meta');vFortschritt()};
   $('#auto').onchange=e=>{S.set.auto=e.target.checked;touch('meta')};
-  $('#rem').onchange=async e=>{const box=e.target;box.disabled=true;if(box.checked){const ok=await remindEnable($('#remT').value);if(ok)toast('Erinnerung eingeschaltet, täglich um '+$('#remT').value+' Uhr');}else{await remindDisable();toast('Erinnerung ausgeschaltet')}vFortschritt()};
-  $('#remT').onchange=async e=>{if(remindOn()&&await remindEnable(e.target.value))toast('Erinnerung jetzt um '+e.target.value+' Uhr')};
+  $('#rem').onchange=async e=>{const box=e.target;box.disabled=true;if(box.checked){const ok=await remindEnable(+$('#remT').value);if(ok)toast('Erinnerungen sind an. Momo meldet sich!');}else{await remindDisable();toast('Erinnerungen sind aus')}vFortschritt()};
+  $('#remT').onchange=async e=>{if(remindOn()&&await remindEnable(+e.target.value))toast(e.target.value==='1'?'Momo meldet sich nur noch abends':'Momo meldet sich über den Tag verteilt')};
   $('#rev').onchange=e=>{S.set.rev=e.target.checked;if(S.set.rev){let n=0;for(const v of VOCAB)if(S.srs[v.id]&&!S.srs['r:'+v.id]){S.srs['r:'+v.id]=[W[2],D0(3),dayStart()+DAY+(n++%7)*DAY,Date.now(),0,0]}['n5','n4','n3','n2','n1'].forEach(touch)}touch('meta')};
   main.querySelectorAll('[data-known]').forEach(b=>b.onclick=()=>{if(b.dataset.armed){ORDER.kana.filter(i=>i.startsWith(b.dataset.known)&&!S.srs[i]).forEach((i,n)=>{S.srs[i]=[20,4,dayStart()+(5+n%15)*DAY,Date.now(),1,0]});touch('kana');toast('Markiert. Die Zeichen kommen verteilt zur Kontrolle.');vFortschritt()}else{b.dataset.armed=1;b.textContent='Sicher? Nochmal tippen'}});
   $('#exp').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(S));toast('Sicherung kopiert')}catch(e){toast('Kopieren nicht möglich')}};

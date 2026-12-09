@@ -1,5 +1,5 @@
 // Momo Japanisch: alles offline verfügbar. Bei Änderungen die Versionsnummer erhöhen.
-const V='momo-v2';
+const V='momo-v3';
 const CORE=['./','./index.html','./app.js','./manifest.json','./icon-192.png','./icon-512.png','./icon-maskable-512.png','./apple-touch-icon.png','./favicon.png',
   './data/kana.json','./data/kanji.json','./data/vocab.json','./data/grammar.json','./data/strokes-kana.json','./data/strokes-n5.json','./data/strokes-n4.json'];
 const LATER=['./data/strokes-n3.json','./data/strokes-n2.json','./data/strokes-n1.json'];
