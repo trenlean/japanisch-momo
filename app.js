@@ -446,7 +446,67 @@ function vHeute(){
 }
 function extraNew(){logDay('bonus',5);toast('5 zusätzliche neue Inhalte freigeschaltet');startSession('new')}
 const TIPS=['Sag bei jeder Karte die Antwort laut, bevor du sie aufdeckst. Das trainiert Sprechen und Gedächtnis zugleich.','Drück lieber einmal zu oft „Nochmal“ als zu selten. Ehrliches Bewerten macht die Wiederholungen kürzer.','Lerne lieber jeden Tag 15 Minuten als einmal pro Woche zwei Stunden.','Die Partikel は wird „wa“ gesprochen, を „o“ und へ „e“.','Japanische Verben stehen immer am Satzende. Warte beim Hören bis zum Schluss!','Lange Vokale zählen doppelt: おばさん (Tante) und おばあさん (Großmutter).','Schreib neue Kanji mit dem Finger auf den Tisch, wenn du gerade kein Papier hast.','Beschrifte Dinge in deiner Wohnung mit Haftzetteln auf Japanisch.','Schau eine Serie mit japanischem Ton und japanischen Untertiteln. Schon fünf Minuten am Tag helfen.','Wenn du einen Tag verpasst, mach am nächsten Tag nur die Wiederholungen und keine neuen Inhalte.'];
-let kursL=null,kursT=null;
+let kursL=null,kursT=null,kursV='pfad';
+/* ---------- Lernpfad ---------- */
+const PATHS={};
+function pathFor(l){
+  if(PATHS[l])return PATHS[l];
+  const units=[];
+  if(l==='kana'){
+    for(const [sc,name] of [['h','Hiragana'],['k','Katakana']]){const ks=KANA.filter(k=>k.s===sc);
+      for(const g of [...new Set(ks.map(k=>k.g))]){const a=ks.filter(k=>k.g===g),lessons=[];
+        for(let i=0;i<a.length;i+=5){const b=a.slice(i,i+5);lessons.push({ids:b.map(k=>k.id),title:b.map(k=>k.c).join(' ')})}
+        units.push({t:name,jp:g,k:a[0].c,lessons})}}
+  }else{
+    const ids=ORDER[l],ls=[];for(let i=0;i<ids.length;i+=10)ls.push(ids.slice(i,i+10));
+    for(let u=0;u*5<ls.length;u++){const lessons=ls.slice(u*5,u*5+5).map(b=>({ids:b,title:b.slice(0,3).map(itemLabel).join(' · ')}));
+      const all=lessons.flatMap(x=>x.ids).map(id=>ITEMS.get(id));const cnt={};
+      for(const it of all)if(it.t==='vocab')cnt[it.x.t]=(cnt[it.x.t]||0)+(it.x.s?1:3);
+      const theme=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||'Grammatik';
+      const kj=all.find(it=>it.t==='kanji');const gr=all.find(it=>it.t==='gram');
+      units.push({t:'Einheit '+(u+1)+' · '+theme,jp:gr?gr.x.t:'',k:kj?kj.x.k:'文',lessons})}
+  }
+  return PATHS[l]=units;
+}
+function itemLabel(id){const it=ITEMS.get(id);if(!it)return '';const x=it.x;return it.t==='kana'?x.c:it.t==='kanji'?x.k:it.t==='vocab'?x.w:x.t}
+const pathOpen={},pathSel={};
+function startLesson(ids){
+  const fresh=ids.filter(id=>!isLearned(id));
+  Q=[];qi=0;sess={mode:'new',graded:new Set(),start:Date.now(),ok:0,n:0};
+  if(!fresh.length)shuffle(ids.slice()).forEach(id=>Q.push({k:'quiz',id}));
+  for(let i=0;i<fresh.length;i+=5){const b=fresh.slice(i,i+5);b.forEach(id=>Q.push({k:'lesson',id}));shuffle(b.slice()).forEach(id=>Q.push({k:'quiz',id,fresh:true}))}
+  Q.push({k:'done'});openSheet();show();
+}
+function pathHtml(l){
+  const units=pathFor(l);const ldone=x=>x.ids.every(isLearned);
+  let cur=units.findIndex(u=>!u.lessons.every(ldone));
+  const stamped=units.filter(u=>u.lessons.every(ldone)).length;
+  if(!(l in pathOpen))pathOpen[l]=cur;
+  const LOCK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  const CHECK='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const html=units.map((u,i)=>{
+    const nd=u.lessons.filter(ldone).length,done=nd===u.lessons.length,isCur=i===cur,locked=cur>=0&&i>cur,open=pathOpen[l]===i;
+    const learnedIn=u.lessons.reduce((a,x)=>a+x.ids.filter(isLearned).length,0),tot=u.lessons.reduce((a,x)=>a+x.ids.length,0);
+    const off=132-132*(learnedIn/tot);
+    const icon=done?`<span class="st stamp" lang="ja" style="transform:rotate(${(i%3-1)*7}deg)">${esc(u.k)}</span>`:
+      isCur?`<svg class="ring" width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="var(--pink2)" stroke-width="4"/><circle cx="24" cy="24" r="21" fill="none" stroke="var(--red)" stroke-width="4" stroke-linecap="round" stroke-dasharray="132" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 24 24)"/></svg><span class="k" lang="ja">${esc(u.k)}</span>`:
+      `<span class="lk" lang="ja">${esc(u.k)}</span><span class="lock">${LOCK}</span>`;
+    let body='';
+    if(open){
+      if(locked)body=`<p class="unote">Öffnet sich, sobald du „${esc(units[i-1].t)}“ abgeschlossen hast.</p>`;
+      else{
+        const key=l+':'+i;let sel=pathSel[key];if(sel==null){sel=u.lessons.findIndex(x=>!ldone(x));if(sel<0)sel=0}
+        const firstOpen=u.lessons.findIndex(x=>!ldone(x));
+        const grid=`<ol class="lgrid" aria-label="Lektionen">${u.lessons.map((x,j)=>{const d=ldone(x),c=!d&&j===firstOpen;return `<li><button class="${d?'d':c?'c':''}" data-ls="${i}:${j}" aria-pressed="${j===sel}" aria-label="Lektion ${j+1}${d?', erledigt':c?', als Nächstes':''}">${d?CHECK:j+1}</button></li>`}).join('')}</ol>`;
+        const x=u.lessons[sel],xd=ldone(x),left=x.ids.filter(id=>!isLearned(id)).length;
+        const chips=`<div class="lchips">${x.ids.map(id=>`<button class="${isLearned(id)?'ok':''}" data-id="${esc(id)}" lang="ja">${esc(itemLabel(id))}</button>`).join('')}</div>`;
+        body=grid+`<div class="lnext"><p><small>${xd?'Erledigt':'Lektion '+(sel+1)+' · '+left+' neu'}</small><b lang="ja">${esc(x.title)}</b></p><button class="btn ${xd?'':'pri'}" data-start="${i}:${sel}" style="width:auto;padding:0 20px">${xd?'Üben':'Starten'}</button></div>`+chips+
+          (done?`<p class="unote">Alle Lektionen geschafft. Der Stempel liegt in deinem Stempelbuch.</p>`:'');
+      }
+    }
+    return `<article class="unit${isCur?' cur':''}${open?' open':''}"><button class="uh tap" data-u="${i}" aria-expanded="${open}"><span class="uic" aria-hidden="true">${icon}</span><span class="ut"><b>${esc(u.t)}${u.jp?` <span lang="ja" style="font-weight:500">${esc(u.jp)}</span>`:''}</b><span>${locked?'Gesperrt':nd+' von '+u.lessons.length+' Lektionen'}</span></span><svg class="chev" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--mute)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>${body?`<div class="ubody">${body}</div>`:''}</article>`}).join('');
+  return `<p class="small mute" style="margin:0">${stamped} von ${units.length} ${l==='kana'?'Kapiteln':'Einheiten'} gestempelt</p><div class="path">${html}</div>`;
+}
 function vKurs(){
   kursL=kursL??currentLevel();
   const subs=kursL==='kana'?[['h','Hiragana'],['k','Katakana']]:[['kanji','Kanji'],['vocab','Vokabeln'],['gram','Grammatik']];
@@ -466,10 +526,15 @@ function vKurs(){
   const stampsGot=LEVELS.filter(l=>ORDER[l].every(isLearned)).length;
   main.innerHTML=`<header><h1>Lernen <span class="yuji" lang="ja">学ぶ</span></h1><p class="sub">${stampsGot} von 6 Stufen gestempelt · Tippe auf ein Element für Details</p></header>
   <a class="next tap" href="#grundlagen" style="text-decoration:none;color:inherit"><span class="sq" lang="ja" aria-hidden="true" style="background:var(--navy)">基</span><span class="tx"><small>Schrift, Satzbau, Partikeln, Aussprache, JLPT</small><b>Grundlagen lesen</b></span><span class="play" aria-hidden="true">${PLAY}</span></a>
+  <div class="tabs" role="group" aria-label="Ansicht"><button aria-pressed="${kursV==='pfad'}" data-v="pfad">Lernpfad</button><button aria-pressed="${kursV==='alle'}" data-v="alle">Alle Inhalte</button></div>
   <div class="seg" role="group" aria-label="Stufe">${LEVELS.map(l=>`<button aria-pressed="${l===kursL}" data-l="${l}">${LNAME(l)}</button>`).join('')}</div>
   <div class="card"><div class="barrow" style="margin:0"><span>${LNAME(kursL)}</span><div class="bar"><i style="width:${ids.length?ln/ids.length*100:0}%"></i><i style="width:${ids.length?ids.filter(isSolid).length/ids.length*100:0}%"></i></div><span>${ln} / ${ids.length}</span></div>
    <p class="small mute" style="margin:8px 0 0"><span class="dot l"></span> gelernt &nbsp; <span class="dot m"></span> gefestigt (Abstand ≥ 3 Wochen)</p></div>
-  <div class="tabs" role="group" aria-label="Bereich">${subs.map(s=>`<button aria-pressed="${s[0]===kursT}" data-t="${s[0]}">${s[1]}</button>`).join('')}</div>${body}`;
+  ${kursV==='pfad'?pathHtml(kursL):`<div class="tabs" role="group" aria-label="Bereich">${subs.map(s=>`<button aria-pressed="${s[0]===kursT}" data-t="${s[0]}">${s[1]}</button>`).join('')}</div>${body}`}`;
+  main.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{kursV=b.dataset.v;vKurs()});
+  main.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{const i=+b.dataset.u;pathOpen[kursL]=pathOpen[kursL]===i?-1:i;vKurs()});
+  main.querySelectorAll('[data-ls]').forEach(b=>b.onclick=()=>{const [i,j]=b.dataset.ls.split(':').map(Number);pathSel[kursL+':'+i]=j;vKurs()});
+  main.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>{const [i,j]=b.dataset.start.split(':').map(Number);startLesson(pathFor(kursL)[i].lessons[j].ids)});
   main.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{kursL=b.dataset.l==='kana'?'kana':+b.dataset.l;kursT=null;vKurs()});
   main.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{kursT=b.dataset.t;vKurs()});
   main.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>detail(b.dataset.id));

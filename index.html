@@ -19,7 +19,7 @@
    PICTURE: Momo-Bühne mit Seigaiha-Wellen und fallenden Blüten auf Start; die Lernkarte ist das Bild in Sitzungen
    COLOUR and TYPE: Rosa #FFF6F7/#FAD3DB, Zinnoberrot #CF3440, Indigo #1E2747, Grün #5A7530; Zen Maru Gothic, Yuji Syuku, Klee One
    LAYOUT: Handy-Spalte bis 480px, auf großen Bildschirmen mittig; Inhalte scrollen über der festen Tab-Leiste */
-:root{color-scheme:light dark;
+:root{color-scheme:light;
 --bg:light-dark(#FFF6F7,#17141B);--card:light-dark(#FFFFFF,#231F29);--ink:light-dark(#1E2747,#F4EEF2);--mute:light-dark(#5B5F78,#B3ADBE);--body:light-dark(#3A4060,#D9D3DF);
 --pink:light-dark(#FAD3DB,#4A2632);--pink2:light-dark(#FBE1E6,#33232B);--pink3:light-dark(#FDE7EC,#2B2027);--rose:light-dark(#F7C5CF,#6B3442);--line:light-dark(#F6DDE2,#3A2F38);
 --red:light-dark(#CF3440,#F0606B);--red2:light-dark(#A82833,#F28A93);--navy:#1E2747;--green:light-dark(#5A7530,#8DB35A);--greenbg:light-dark(#E8EEDA,#26301B);--gold:#E5A93A;
@@ -225,6 +225,28 @@ select.sel{min-height:44px;font-size:16px;font-weight:700;font-family:inherit;pa
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.01ms!important}}
 @media(prefers-reduced-motion:no-preference){.face{animation:popA .4s cubic-bezier(.3,1.5,.5,1) both}}
 @media(max-width:360px){.grades button{font-size:13px}.stats3 b{font-size:20px}}
+.path{display:flex;flex-direction:column;gap:10px}
+.unit{background:var(--card);border-radius:24px;box-shadow:var(--sh)}
+.unit.cur{box-shadow:inset 0 0 0 2px var(--red),var(--shr)}
+.unit>button.uh{width:100%;min-height:72px;display:flex;align-items:center;gap:14px;padding:12px 16px 12px 12px;border:0;background:transparent;text-align:left;color:var(--ink);border-radius:24px}
+.uic{flex-shrink:0;position:relative;width:48px;height:48px;display:flex;align-items:center;justify-content:center}
+.uic .st{width:46px;height:46px;border-radius:50%;background:var(--red);color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Yuji Syuku",serif;font-size:22px;box-shadow:inset 0 0 0 3px var(--red),inset 0 0 0 5px rgba(255,255,255,.55)}
+.uic .ring{position:absolute;inset:0}
+.uic .k{position:relative;font-family:"Yuji Syuku",serif;font-size:21px}
+.uic .lk{width:46px;height:46px;border-radius:50%;border:2px dashed var(--rose);display:flex;align-items:center;justify-content:center;font-family:"Yuji Syuku",serif;font-size:21px;color:var(--mute);opacity:.75}
+.uic .lock{position:absolute;right:-4px;bottom:-4px;width:22px;height:22px;border-radius:11px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center}
+.ut{flex:1;display:flex;flex-direction:column;gap:3px}.ut b{font-size:16px;font-weight:900;line-height:1.25}.ut span{font-size:13px;color:var(--mute)}
+.chev{flex-shrink:0;transition:transform .3s cubic-bezier(.3,1.4,.5,1)}.unit.open .chev{transform:rotate(180deg)}
+.ubody{padding:2px 16px 16px;display:flex;flex-direction:column;gap:12px;transform-origin:top;animation:expand .35s cubic-bezier(.2,.8,.2,1) both}
+@keyframes expand{from{opacity:0;transform:translateY(-6px) scaleY(.94)}to{opacity:1;transform:none}}
+.lgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.lgrid button{width:100%;height:38px;border-radius:12px;border:0;background:var(--pink3);color:var(--mute);font-size:14px;font-weight:900;font-variant-numeric:tabular-nums;display:flex;align-items:center;justify-content:center}
+.lgrid button.d{background:var(--greenbg);color:var(--green)}.lgrid button.c{background:var(--red);color:#fff}
+.lgrid button[aria-pressed=true]{outline:3px solid var(--navy);outline-offset:1px}
+.lnext{display:flex;align-items:center;gap:12px}.lnext p{flex:1;margin:0;display:flex;flex-direction:column;gap:2px}.lnext small{font-size:12px;color:var(--mute)}.lnext b{font-size:15px;font-weight:900}
+.lchips{display:flex;flex-wrap:wrap;gap:6px}.lchips button{min-height:34px;padding:4px 12px;border-radius:17px;border:2px solid var(--line);background:var(--card);font-size:14px;font-weight:700;color:var(--ink)}
+.lchips button.ok{border-color:var(--greenbg);background:var(--greenbg)}
+.unote{margin:0;font-size:14px;line-height:1.5;color:var(--body)}
 </style>
 </head>
 <body>
