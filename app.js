@@ -1,0 +1,539 @@
+{
+'use strict';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DAY=864e5, HOUR=36e5;
+const pad2=n=>String(n).padStart(2,'0');
+const dkey=t=>{const d=new Date(t-4*HOUR);return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())};
+const today=()=>dkey(Date.now());
+const dayStart=()=>{const d=new Date(Date.now()-4*HOUR);d.setHours(4,0,0,0);return d.getTime()};
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const LEVELS=['kana',5,4,3,2,1];
+const LNAME=l=>l==='kana'?'Kana':'N'+l;
+const POS={n:'Nomen',v1:'Verb, Gruppe 2 (る)',v5:'Verb, Gruppe 1 (う)',vs:'Verb mit する',vk:'Verb, unregelmäßig',ai:'い-Adjektiv',an:'な-Adjektiv',adv:'Adverb',expr:'Ausdruck',num:'Zahl',pron:'Pronomen',cnt:'Zählwort'};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2600)};
+const cu=n=>{try{return window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null)}catch(e){return Promise.resolve(null)}};
+
+/* ---------- FSRS-5 ---------- */
+const W=[0.40255,1.18385,3.173,15.69105,7.1949,0.5345,1.4604,0.0046,1.54575,0.1192,1.01925,1.9395,0.11,0.29605,2.2698,0.2315,2.9898,0.51655,0.6621];
+const DECAY=-0.5,FACTOR=19/81,RET=0.9;
+const clampD=d=>Math.min(10,Math.max(1,d));
+const D0=g=>clampD(W[4]-Math.exp(W[5]*(g-1))+1);
+const Rof=(t,s)=>Math.pow(1+FACTOR*t/s,DECAY);
+const ivl=s=>Math.min(36500,Math.max(1,Math.round(s/FACTOR*(Math.pow(RET,1/DECAY)-1))));
+function schedule(rec,g,now){
+  // rec: [s,d,due,last,reps,lapses] or null
+  let s,d,reps=0,lapses=0;
+  if(!rec){s=W[g-1];d=D0(g)}
+  else{
+    [s,d]=rec;reps=rec[4];lapses=rec[5];
+    const t=Math.max(0,(now-rec[3])/DAY), r=Rof(t,s);
+    if(t<0.5){s=s*Math.exp(W[17]*(g-3+W[18]))}
+    else if(g===1){s=Math.min(s,W[11]*Math.pow(d,-W[12])*(Math.pow(s+1,W[13])-1)*Math.exp(W[14]*(1-r)));lapses++}
+    else{s=s*(1+Math.exp(W[8])*(11-d)*Math.pow(s,-W[9])*(Math.exp(W[10]*(1-r))-1)*(g===2?W[15]:1)*(g===4?W[16]:1))}
+    const dd=-W[6]*(g-3), d1=d+dd*(10-d)/9;
+    d=clampD(W[7]*D0(4)+(1-W[7])*d1);
+  }
+  s=Math.max(0.1,s);
+  const days=g===1?1:ivl(s);
+  return [+s.toFixed(3),+d.toFixed(3),dayStart()+days*DAY,now,reps+1,lapses];
+}
+
+/* ---------- Daten ---------- */
+let KANA=[],KANJI=[],VOCAB=[],GRAM=[];
+const ITEMS=new Map(); const ORDER={}; const KVOC=new Map(); const STROKES={};
+async function loadData(){
+  const get=async f=>{const r=await fetch('data/'+f);if(!r.ok)throw new Error(f);return r.json()};
+  [KANA,KANJI,VOCAB,GRAM]=await Promise.all(['kana.json','kanji.json','vocab.json','grammar.json'].map(get));
+  KANA.forEach(x=>ITEMS.set(x.id,{id:x.id,t:'kana',l:'kana',x}));
+  KANJI.forEach(x=>ITEMS.set('j:'+x.k,{id:'j:'+x.k,t:'kanji',l:x.n,x}));
+  VOCAB.forEach(x=>ITEMS.set(x.id,{id:x.id,t:'vocab',l:x.n,x}));
+  GRAM.forEach(x=>ITEMS.set(x.id,{id:x.id,t:'gram',l:x.n,x}));
+  ORDER.kana=[...KANA.filter(k=>k.s==='h'),...KANA.filter(k=>k.s==='k')].map(k=>k.id);
+  for(const n of [5,4,3,2,1]){
+    const streams=[KANJI.filter(k=>k.n===n).map(k=>'j:'+k.k),VOCAB.filter(v=>v.n===n).map(v=>v.id),GRAM.filter(g=>g.n===n).map(g=>g.id)];
+    const all=[];streams.forEach(st=>st.forEach((id,i)=>all.push([(i+0.5)/st.length,id])));
+    all.sort((a,b)=>a[0]-b[0]);ORDER[n]=all.map(a=>a[1]);
+  }
+  for(const v of VOCAB) for(const ch of v.w) if(/[一-鿿]/.test(ch)){if(!KVOC.has(ch))KVOC.set(ch,[]);KVOC.get(ch).push(v)}
+}
+async function strokesFor(ch){
+  const isKana=/[぀-ヿ]/.test(ch);
+  const key=isKana?'kana':'n'+(ITEMS.get('j:'+ch)?.l||1);
+  if(!STROKES[key]){STROKES[key]=fetch('data/strokes-'+key+'.json').then(r=>r.json()).catch(()=>({}))}
+  return (await STROKES[key])[ch]||null;
+}
+
+/* ---------- Zustand & Speicher ---------- */
+const LS='nihongo-tagebuch-v1';
+const fresh=()=>({set:{perDay:15,level:'auto',rev:false,auto:true},srs:{},log:{},cu:{}});
+let S=fresh();
+try{const j=localStorage.getItem(LS);if(j)S=Object.assign(fresh(),JSON.parse(j))}catch(e){}
+const chunkOf=id=>{if(id.startsWith('meta'))return 'meta';const it=ITEMS.get(id.startsWith('r:')?id.slice(2):id);return it?(it.l==='kana'?'kana':'n'+it.l):'misc'};
+const CHUNKS=['meta','kana','n5','n4','n3','n2','n1','misc'];
+let dirty=new Set(),db=null,uid=null,saveT=null,writing=Promise.resolve();
+function touch(ch){S.cu[ch]=Date.now();dirty.add(ch);try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}clearTimeout(saveT);saveT=setTimeout(flush,1500)}
+function chunkData(ch){if(ch==='meta')return {set:S.set,log:S.log};const o={};for(const k in S.srs)if(chunkOf(k)===ch)o[k]=S.srs[k];return o}
+function flush(){
+  if(!db||!uid||!dirty.size)return;
+  const list=[...dirty];dirty.clear();
+  writing=writing.then(async()=>{
+    for(const ch of list){
+      try{await db.collection('data/users/'+uid).doc(ch).set({j:JSON.stringify(chunkData(ch)),upd:S.cu[ch]||Date.now()});setSync('Gespeichert')}
+      catch(e){dirty.add(ch);setSync('Nur auf diesem Gerät gespeichert')}
+    }
+  });
+}
+const setSync=t=>{$('#sync').textContent=t};
+async function connectDb(){
+  db=await cu('db');
+  const user=await cu('user');
+  if(!db||!user){setSync('Auf diesem Gerät gespeichert');return}
+  try{uid=await user.id()}catch(e){uid=null}
+  if(!uid){db=null;setSync('Auf diesem Gerät gespeichert');return}
+  let changed=false;
+  const timer=setTimeout(()=>setSync('Verbindung langsam …'),10000);
+  try{
+    for(const ch of CHUNKS){
+      const snap=await db.collection('data/users/'+uid).doc(ch).get();
+      if(!snap.exists)continue;
+      const d=snap.data();
+      if((d.upd||0)>(S.cu[ch]||0)){
+        const o=JSON.parse(d.j);
+        if(ch==='meta'){S.set=Object.assign(fresh().set,o.set);S.log=o.log||{}}
+        else{for(const k in S.srs)if(chunkOf(k)===ch)delete S.srs[k];Object.assign(S.srs,o)}
+        S.cu[ch]=d.upd;changed=true;
+      }else if((S.cu[ch]||0)>(d.upd||0))dirty.add(ch);
+    }
+    clearTimeout(timer);setSync('Synchronisiert');
+    try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}
+    if(dirty.size)flush();
+    if(changed&&!$('#sheet').classList.contains('open'))route();
+  }catch(e){clearTimeout(timer);setSync('Offline: Fortschritt lokal gespeichert')}
+}
+const logDay=(k,n=1)=>{const d=today();S.log[d]=S.log[d]||{};S.log[d][k]=(S.log[d][k]||0)+n;touch('meta')};
+const L=()=>S.log[today()]||{};
+
+/* ---------- Abfragen ---------- */
+const rec=id=>S.srs[id];
+const isLearned=id=>!!S.srs[id];
+const isSolid=id=>S.srs[id]&&S.srs[id][0]>=21;
+function dueList(){const end=dayStart()+DAY;return Object.keys(S.srs).filter(id=>S.srs[id][2]<end&&(ITEMS.has(id)||(id.startsWith('r:')&&ITEMS.has(id.slice(2))))).sort((a,b)=>S.srs[a][2]-S.srs[b][2])}
+function currentLevel(){
+  if(S.set.level!=='auto')return S.set.level==='kana'?'kana':+S.set.level;
+  for(const l of LEVELS)if(ORDER[l].some(id=>!isLearned(id)))return l;
+  return 1;
+}
+function nextNew(n){
+  const out=[];let l=currentLevel();const start=LEVELS.indexOf(l);
+  for(let i=start;i<LEVELS.length&&out.length<n;i++)for(const id of ORDER[LEVELS[i]]){if(!isLearned(id)){out.push(id);if(out.length>=n)break}}
+  return out;
+}
+const newLeft=()=>Math.max(0,S.set.perDay+(L().bonus||0)-(L().n||0));
+function streak(){let n=0;const d=new Date(Date.now()-4*HOUR);const has=k=>{const x=S.log[k];return x&&((x.r||0)+(x.n||0))>0};
+  let k=dkey(Date.now());if(!has(k)){d.setDate(d.getDate()-1)}
+  for(;;){k=d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());if(has(k)){n++;d.setDate(d.getDate()-1)}else break}
+  return n}
+
+/* ---------- Audio ---------- */
+let jaVoice=null;
+function pickVoice(){try{const vs=speechSynthesis.getVoices();jaVoice=vs.find(v=>/^ja[-_]JP/i.test(v.lang)&&/google|kyoko|otoya|nanami|haruka/i.test(v.name))||vs.find(v=>/^ja/i.test(v.lang))||null}catch(e){}}
+if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+async function speak(text,rate=1){
+  text=String(text).replace(/[\[\]]/g,'');
+  if(window.speechSynthesis&&jaVoice){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.voice=jaVoice;u.rate=rate;speechSynthesis.speak(u);return}
+  const t=await cu('tts');
+  if(t){try{await t.speak(text,{language:'ja',rate:Math.max(.7,Math.min(1.5,rate))})}catch(e){if(e&&e.code==='not_granted')toast('Sprachausgabe ist ausgeschaltet')}return}
+  if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=rate;speechSynthesis.speak(u);return}
+  toast('Auf diesem Gerät gibt es keine japanische Stimme');
+}
+const SPK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+const spkBtn=(t,label='Anhören',rate=1)=>`<button class="speak" data-say="${esc(t)}" data-rate="${rate}" aria-label="${esc(label)}" title="${esc(label)}">${SPK}</button>`;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b){speak(b.dataset.say,+b.dataset.rate||1)}});
+const sayOf=it=>{const x=it.x;if(it.t==='kana')return x.c;if(it.t==='vocab')return x.r;if(it.t==='kanji')return [...x.on.slice(0,2),...x.kun.slice(0,2).map(k=>k.replace(/[.\-]/g,''))].join('、')||x.k;if(it.t==='gram')return x.ex[0][1];return ''};
+const kunFmt=k=>esc(k).replace(/\.(.*)$/,'<span class="mute">$1</span>').replace(/-/g,'〜');
+
+/* ---------- Schreibfeld & Strichfolge ---------- */
+async function strokeSvg(el,ch,{animate=true,ghost=true}={}){
+  const st=await strokesFor(ch);
+  if(!st){el.innerHTML=`<svg viewBox="0 0 109 109"><text x="54.5" y="80" text-anchor="middle" font-size="80" font-family="Klee One" fill="currentColor" opacity=".18">${esc(ch)}</text></svg>`;return 0}
+  el.innerHTML=`<svg viewBox="0 0 109 109" aria-label="Strichfolge ${esc(ch)}">${ghost?st.map(d=>`<path d="${esc(d)}" stroke="var(--line)" stroke-width="3.5"/>`).join(''):''}<g class="an">${st.map(d=>`<path d="${esc(d)}" stroke="var(--ink)" stroke-width="3.5"/>`).join('')}</g></svg>`;
+  if(!animate)return st.length;
+  const ps=[...el.querySelectorAll('.an path')];
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  ps.forEach(p=>{const L=p.getTotalLength();p.style.strokeDasharray=L;p.style.strokeDashoffset=L});
+  let t=200;const tok=el.dataset.tok=Math.random();
+  ps.forEach((p,i)=>{const L=p.getTotalLength(),dur=reduce?0:Math.max(250,L*9);setTimeout(()=>{if(el.dataset.tok!=tok)return;p.style.transition=`stroke-dashoffset ${dur}ms linear`;p.style.strokeDashoffset=0;p.style.stroke=i===ps.length-1?'var(--ink)':'var(--ink)'},t);t+=dur+(reduce?0:180)});
+  return st.length;
+}
+function makePad(box){
+  const c=document.createElement('canvas');box.appendChild(c);
+  const ctx=c.getContext('2d');let drawing=false,last=null;
+  const fit=()=>{const r=box.getBoundingClientRect(),dpr=devicePixelRatio||1;const img=c.width?ctx.getImageData(0,0,c.width,c.height):null;c.width=r.width*dpr;c.height=r.height*dpr;ctx.scale(dpr,dpr);ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=Math.max(5,r.width*0.032);ctx.strokeStyle=getComputedStyle(document.body).color};
+  const ro=new ResizeObserver(fit);ro.observe(box);
+  const pos=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+  c.addEventListener('pointerdown',e=>{drawing=true;last=pos(e);c.setPointerCapture(e.pointerId);ctx.beginPath();ctx.arc(last[0],last[1],ctx.lineWidth/2,0,7);ctx.fillStyle=ctx.strokeStyle;ctx.fill()});
+  c.addEventListener('pointermove',e=>{if(!drawing)return;const p=pos(e);ctx.beginPath();ctx.moveTo(...last);ctx.lineTo(...p);ctx.stroke();last=p});
+  const up=()=>{drawing=false};c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up);
+  return{clear:()=>ctx.clearRect(0,0,c.width,c.height)};
+}
+function writingBlock(ch,hint){
+  const id='w'+Math.random().toString(36).slice(2);
+  setTimeout(async()=>{
+    const ani=document.getElementById(id+'a'),pd=document.getElementById(id+'p');if(!ani)return;
+    const n=await strokeSvg(ani,ch);
+    document.getElementById(id+'n').textContent=n?n+' Striche':'';
+    const g=document.getElementById(id+'g');await strokeSvg(g,ch,{animate:false,ghost:true});g.querySelector('.an')?.remove();
+    const pad=makePad(pd);
+    document.getElementById(id+'c').onclick=()=>pad.clear();
+    document.getElementById(id+'r').onclick=()=>strokeSvg(ani,ch);
+    document.getElementById(id+'t').onclick=()=>{g.style.visibility=g.style.visibility==='hidden'?'visible':'hidden'};
+  });
+  return `<div class="write"><div><div class="pad" id="${id}a"></div><div class="row" style="justify-content:center;margin-top:8px"><button class="btn sm" id="${id}r">Strichfolge abspielen</button><span class="small mute" id="${id}n"></span></div></div>
+  <div><div class="pad" id="${id}p"><div id="${id}g" style="position:absolute;inset:0"></div></div><div class="row" style="justify-content:center;margin-top:8px"><button class="btn sm" id="${id}c">Löschen</button><button class="btn sm" id="${id}t">Vorlage an/aus</button></div>${hint?`<p class="small mute" style="text-align:center">${hint}</p>`:''}</div></div>`;
+}
+
+/* ---------- Lektions- und Detailinhalt ---------- */
+function clozeHtml(s,show){return esc(s).replace(/\[(.+?)\]/g,(m,a)=>show?`<span class="hl">${a}</span>`:`<span class="gap" aria-label="Lücke">${'　'.repeat(Math.max(1,Math.min(4,a.length)))}</span>`)}
+const plain=s=>s.replace(/[\[\]]/g,'');
+function lessonHtml(it){
+  const x=it.x;
+  if(it.t==='kana'){
+    const row=KANA.filter(k=>k.s===x.s&&k.g===x.g&&Math.floor(k.o/5)===Math.floor(x.o/5)&&k.g==='Grundzeichen');
+    const twin=KANA.find(k=>k.s!==x.s&&k.o===x.o);
+    return `<div class="face"><div class="big">${esc(x.c)}</div><div class="mid">${esc(x.r)} ${spkBtn(x.c)}</div><div class="mute small">${x.s==='h'?'Hiragana':'Katakana'} · ${esc(x.g)}${twin?` · ${x.s==='h'?'Katakana':'Hiragana'}: <span class="jp">${esc(twin.c)}</span>`:''}</div></div>
+    ${row.length>1?`<p class="small mute">Zeile: <span class="jp" style="font-size:20px">${row.map(k=>esc(k.c)).join(' ')}</span></p>`:''}
+    ${x.g!=='Yōon (Kombinationen)'?writingBlock(x.c,'Zeichne mit dem Finger oder der Maus nach.'):''}`;
+  }
+  if(it.t==='kanji'){
+    const words=(KVOC.get(x.k)||[]).slice(0,5);
+    return `<div class="face"><div class="big">${esc(x.k)}</div><div class="mid" style="font-size:26px">${esc(x.m)}${x.en?' <span class="chip">englisch</span>':''}</div></div>
+    <dl class="kv"><dt>On-Lesung</dt><dd class="jp" style="font-size:20px">${x.on.map(esc).join('、')||'–'} ${x.on.length?spkBtn(x.on.join('、'),'On-Lesung anhören'):''}</dd><dt>Kun-Lesung</dt><dd class="jp" style="font-size:20px">${x.kun.map(kunFmt).join('、')||'–'}</dd><dt>Striche</dt><dd>${x.s}</dd><dt>Stufe</dt><dd>N${x.n}</dd></dl>
+    ${words.length?`<h3>Wörter mit ${esc(x.k)}</h3>${words.map(v=>`<div class="ex"><span class="jp">${esc(v.w)}</span> <span class="r">${esc(v.r)}</span> ${spkBtn(v.r)}<br>${esc(v.m)}</div>`).join('')}`:''}
+    ${writingBlock(x.k)}`;
+  }
+  if(it.t==='vocab'){
+    const ks=[...x.w].filter(c=>ITEMS.has('j:'+c)).map(c=>ITEMS.get('j:'+c).x);
+    return `<div class="face"><div class="mid jp">${esc(x.w)}</div>${x.w!==x.r?`<div class="jp" style="font-size:22px">${esc(x.r)}</div>`:''}<div style="font-size:22px;margin-top:6px">${esc(x.m)} ${spkBtn(x.r)}</div><div class="small mute">${esc(POS[x.p]||x.p)} · ${x.s?'Ergänzung (JMdict)':esc(x.t)} · N${x.n}</div></div>
+    ${ks.length?`<h3>Kanji im Wort</h3><div class="row">${ks.map(k=>`<span class="chip"><span class="jp" style="font-size:18px">${esc(k.k)}</span> ${esc(k.m)}</span>`).join('')}</div>`:''}`;
+  }
+  if(it.t==='gram'){
+    return `<div class="lesson"><span class="chip red">Grammatik N${x.n}</span><h2 style="margin-top:10px" class="jp">${esc(x.t)}</h2><p style="font-size:19px;margin:0">${esc(x.m)}</p><p>${esc(x.x)}</p>
+    ${x.ex.map(e=>`<div class="ex"><div class="jp">${clozeHtml(e[0],true)} ${spkBtn(e[1])}</div><div class="r jp">${esc(e[1])}</div><div>${esc(e[2])}</div></div>`).join('')}</div>`;
+  }
+  return '';
+}
+
+/* ---------- Sitzung ---------- */
+let Q=[],qi=0,sess=null;
+function openSheet(){$('#sheet').classList.add('open');document.body.style.overflow='hidden'}
+function closeSheet(){$('#sheet').classList.remove('open');document.body.style.overflow='';sess=null;try{speechSynthesis.cancel()}catch(e){}route()}
+$('#sclose').onclick=closeSheet;
+function startSession(mode){
+  Q=[];qi=0;sess={mode,graded:new Set(),start:Date.now(),ok:0,n:0};
+  const due=dueList();
+  if(mode==='all'||mode==='rev')shuffle(due.slice(0,250)).forEach(id=>Q.push({k:'quiz',id}));
+  if(mode==='all'||mode==='new'){
+    const ids=nextNew(newLeft());
+    for(let i=0;i<ids.length;i+=5){const b=ids.slice(i,i+5);b.forEach(id=>Q.push({k:'lesson',id}));shuffle(b.slice()).forEach(id=>Q.push({k:'quiz',id,fresh:true}))}
+  }
+  if(mode==='all'||mode==='write'){writeChars().forEach(ch=>Q.push({k:'write',ch}))}
+  if(mode==='all'||mode==='speak'){speakSents().forEach(s=>Q.push({k:'speak',s}))}
+  Q.push({k:'done'});
+  if(Q.length===1&&mode!=='all'){toast(mode==='rev'?'Heute ist nichts mehr fällig.':'Für heute ist nichts mehr offen.');sess=null;return}
+  openSheet();show();
+}
+function writeChars(){
+  const ids=Object.keys(S.srs).filter(id=>{const it=ITEMS.get(id);return it&&(it.t==='kanji'||(it.t==='kana'&&it.x.g!=='Yōon (Kombinationen)'))}).sort((a,b)=>S.srs[b][3]-S.srs[a][3]);
+  let pick=ids.slice(0,6);shuffle(pick);pick=pick.slice(0,3);
+  if(!pick.length)pick=nextNew(20).filter(id=>{const it=ITEMS.get(id);return it&&(it.t==='kana'||it.t==='kanji')}).slice(0,3);
+  return pick.map(id=>{const it=ITEMS.get(id);return it.t==='kana'?it.x.c:it.x.k});
+}
+function speakSents(){
+  const learnedG=GRAM.filter(g=>isLearned(g.id));
+  let pool=[];(learnedG.length?learnedG:GRAM.slice(0,4)).forEach(g=>g.ex.forEach(e=>pool.push(e)));
+  const lv=VOCAB.filter(v=>isLearned(v.id));
+  if(pool.length<5)lv.forEach(v=>pool.push([v.w,v.r,v.m]));
+  return shuffle(pool).slice(0,5);
+}
+function prog(){const tot=Q.length-1;$('#sprog').style.width=(tot?Math.min(100,qi/tot*100):100)+'%';$('#scount').textContent=Q[qi]&&Q[qi].k!=='done'?`${qi+1} / ${tot}`:''}
+function next(){qi++;show()}
+function show(){
+  prog();const q=Q[qi],b=$('#sbody');b.scrollTop=0;window.scrollTo(0,0);
+  if(!q)return closeSheet();
+  if(q.k==='lesson'){const it=ITEMS.get(q.id);b.innerHTML=`<div class="qkind">Neu · ${kindName(it)}</div>${lessonHtml(it)}<button class="btn pri" id="go">Verstanden, weiter</button>`;$('#go').onclick=next;$('#go').focus({preventScroll:true});if(S.set.auto&&it.t!=='gram')speak(sayOf(it));return}
+  if(q.k==='quiz')return quiz(q);
+  if(q.k==='write'){b.innerHTML=`<div class="qkind">Schreiben</div><h2 style="margin:0">Schreib <span class="jp">${esc(q.ch)}</span> drei Mal nach</h2><p class="mute" style="margin:0">Schau dir zuerst die Strichfolge an, dann schreib im rechten Kästchen. Mit „Vorlage an/aus“ versteckst du die Hilfslinien.</p>${writingBlock(q.ch)}<button class="btn pri" id="go">Fertig, weiter</button>`;$('#go').onclick=()=>{logDay('w');next()};return}
+  if(q.k==='speak')return speakCard(q);
+  if(q.k==='done')return doneCard();
+}
+const kindName=it=>({kana:it&&it.x.s==='h'?'Hiragana':'Katakana',kanji:'Kanji',vocab:'Vokabel',gram:'Grammatik'})[it.t];
+function quiz(q){
+  const b=$('#sbody'),rev=q.id.startsWith('r:'),it=ITEMS.get(rev?q.id.slice(2):q.id),x=it.x;
+  if(it.t==='kana'){
+    b.innerHTML=`<div class="qkind">${kindName(it)} · Wie liest man das?</div><div class="deck"><div class="face"><div class="big">${esc(x.c)}</div></div></div>
+    <input class="txt" id="inp" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="in Romaji tippen, z. B. ka" aria-label="Lesung in Romaji"><div id="fb"></div><div class="row"><button class="btn pri" id="chk">Prüfen</button><button class="btn" id="idk">Weiß ich nicht</button></div>`;
+    const inp=$('#inp');setTimeout(()=>inp.focus(),30);
+    const check=(given)=>{const a=(given??inp.value).trim().toLowerCase();const ok=a&&(a===x.r||x.alt.includes(a));inp.disabled=true;
+      $('#fb').innerHTML=`<div class="fb ${ok?'ok':'no'}">${ok?'Richtig':'Richtig ist'}: <b>${esc(x.r)}</b> ${spkBtn(x.c)}</div>`;speak(x.c);
+      b.querySelector('.row').innerHTML=`<button class="btn pri" id="nx">Weiter</button>${!ok&&a?'<button class="btn" id="ovr">Ich lag richtig (Tippfehler)</button>':''}`;
+      const go=g=>{grade(q,g)};$('#nx').onclick=()=>go(ok?3:1);$('#nx').focus();const o=$('#ovr');if(o)o.onclick=()=>go(3)};
+    $('#chk').onclick=()=>check();$('#idk').onclick=()=>check('');inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();check()}};
+    return;
+  }
+  let front='',back='',label='';
+  if(it.t==='kanji'){label='Kanji · Bedeutung und Lesung?';front=`<div class="big">${esc(x.k)}</div>`;
+    back=`<div class="mid" style="font-size:26px">${esc(x.m)}</div><dl class="kv" style="text-align:left;margin-top:10px"><dt>On</dt><dd class="jp" style="font-size:20px">${x.on.map(esc).join('、')||'–'}</dd><dt>Kun</dt><dd class="jp" style="font-size:20px">${x.kun.map(kunFmt).join('、')||'–'}</dd></dl>${(KVOC.get(x.k)||[]).slice(0,2).map(v=>`<div class="small"><span class="jp" style="font-size:18px">${esc(v.w)}</span> ${esc(v.r)} – ${esc(v.m)}</div>`).join('')}`}
+  if(it.t==='vocab'&&!rev){label='Vokabel · Lesung und Bedeutung?';front=`<div class="mid jp">${esc(x.w)}</div>`;
+    back=`${x.w!==x.r?`<div class="jp" style="font-size:24px">${esc(x.r)}</div>`:''}<div style="font-size:22px">${esc(x.m)} ${spkBtn(x.r)}</div><div class="small mute">${esc(POS[x.p]||'')}</div>`}
+  if(it.t==='vocab'&&rev){label='Vokabel · Wie heißt das auf Japanisch?';front=`<div class="mid" style="font-size:30px">${esc(x.m)}</div><div class="small mute">${esc(POS[x.p]||'')}</div>`;
+    back=`<div class="mid jp">${esc(x.w)}</div>${x.w!==x.r?`<div class="jp" style="font-size:22px">${esc(x.r)}</div>`:''}${spkBtn(x.r)}`}
+  if(it.t==='gram'){const r=rec(q.id),e=x.ex[((r?r[4]:0)+(q.fresh?0:1))%x.ex.length];label='Grammatik · Ergänze die Lücke';
+    front=`<div style="font-size:18px;margin-bottom:10px">${esc(e[2])}</div><div class="sent">${clozeHtml(e[0],false)}</div>`;
+    back=`<div class="sent">${clozeHtml(e[0],true)} ${spkBtn(e[1])}</div><div class="jp mute">${esc(e[1])}</div><div class="small" style="margin-top:8px"><b class="jp">${esc(x.t)}</b> · ${esc(x.m)}</div>`}
+  b.innerHTML=`<div class="qkind">${label}${q.again?' · Nochmal':''}</div><div class="deck"><div class="face" id="face">${front}</div></div><div id="act"><button class="btn pri" id="rv" style="width:100%">Antwort zeigen <span class="small">(Leertaste)</span></button></div>`;
+  $('#rv').focus({preventScroll:true});
+  $('#rv').onclick=()=>{
+    $('#face').insertAdjacentHTML('beforeend',`<div class="back">${back}</div>`);
+    if(S.set.auto)speak(it.t==='gram'?plain(x.ex[0][1]):sayOf(it));
+    const r=rec(q.id),pv=g=>{if(q.again)return '';const n=schedule(r,g,Date.now());const d=Math.round((n[2]-dayStart())/DAY);return g===1?'heute nochmal':d<31?`${d} T.`:d<365?`${Math.round(d/30)} Mon.`:`${(d/365).toFixed(1)} J.`};
+    $('#act').innerHTML=`<div class="grades"><button class="g1" data-g="1">Nochmal<small>${pv(1)}</small></button><button data-g="2">Schwer<small>${pv(2)}</small></button><button class="g3" data-g="3">Gut<small>${pv(3)}</small></button><button data-g="4">Leicht<small>${pv(4)}</small></button></div><p class="small mute" style="text-align:center">Tasten 1–4</p>`;
+    $('#act').querySelectorAll('[data-g]').forEach(bt=>bt.onclick=()=>grade(q,+bt.dataset.g));
+    $('#act [data-g="3"]').focus({preventScroll:true});
+  };
+}
+function grade(q,g){
+  if(!q.again&&!sess.graded.has(q.id)){
+    sess.graded.add(q.id);
+    const wasNew=!S.srs[q.id];
+    S.srs[q.id]=schedule(S.srs[q.id],g,Date.now());
+    if(wasNew){logDay('n');if(S.set.rev){const it=ITEMS.get(q.id);if(it&&it.t==='vocab'&&!S.srs['r:'+q.id]){/* Umkehrkarte morgen fällig */S.srs['r:'+q.id]=[W[2],D0(3),dayStart()+DAY,Date.now(),0,0]}}}
+    else{logDay('r');if(g>1)logDay('ok')}
+    touch(chunkOf(q.id));
+  }
+  if(g===1){Q.splice(Math.min(Q.length-1,qi+4),0,{k:'quiz',id:q.id,again:true})}
+  next();
+}
+function speakCard(q){
+  const [jp,rd,de]=q.s,b=$('#sbody');let step=0;
+  const render=()=>{
+    b.innerHTML=`<div class="qkind">Hören &amp; Nachsprechen</div>
+    <div class="face">${step===0?`<p style="font-size:19px;margin:0 0 12px">Hör erst nur zu. Was verstehst du?</p><div class="row" style="justify-content:center">${spkBtn(plain(rd),'Normal anhören')}<button class="btn sm" data-say="${esc(plain(rd))}" data-rate="0.7">Langsam</button></div>`
+    :`<div class="sent">${esc(plain(jp))}</div><div class="jp mute">${esc(plain(rd))}</div><div style="font-size:18px;margin-top:6px">${esc(de)}</div><div class="row" style="justify-content:center;margin-top:12px">${spkBtn(plain(rd),'Normal anhören')}<button class="btn sm" data-say="${esc(plain(rd))}" data-rate="0.7">Langsam</button></div>`}</div>
+    <p class="mute" style="margin:0">${step===0?'Spiel den Satz ein- bis zweimal ab und versuche, ihn zu verstehen.':'Sprich den Satz jetzt dreimal laut nach, direkt nach der Stimme. Achte auf Takt und Melodie, nicht nur auf die Wörter.'}</p>
+    <button class="btn pri" id="go">${step===0?'Text zeigen':'Dreimal nachgesprochen, weiter'}</button>`;
+    $('#go').onclick=()=>{if(step===0){step=1;render();speak(plain(rd))}else{logDay('sp');next()}};
+  };
+  render();setTimeout(()=>speak(plain(rd)),250);
+}
+function doneCard(){
+  const s=sess,mins=Math.max(1,Math.round((Date.now()-s.start)/60000));
+  const l=L();logDay('min',mins);
+  $('#sbody').innerHTML=`<div class="done-pic"><div class="hanko stamp" lang="ja">済</div><p class="yuji" lang="ja" style="margin:0;font-size:30px;color:var(--red)">おつかれさま！</p><h1 style="justify-content:center">Gut gemacht!</h1><p class="mute" style="margin:0 auto">${s.graded.size} Karten in ${mins} Min. · Serie: ${streak()} ${streak()===1?'Tag':'Tage'}</p></div>
+  <div class="card"><dl class="kv"><dt>Wiederholt</dt><dd>${l.r||0} heute</dd><dt>Neu gelernt</dt><dd>${l.n||0} heute</dd><dt>Geschrieben</dt><dd>${l.w||0} Zeichen</dd><dt>Gesprochen</dt><dd>${l.sp||0} Sätze</dd></dl></div>
+  <button class="btn pri tap" id="go" style="min-height:52px">Zurück zu Momo</button>`;$('#go').onclick=closeSheet;
+}
+document.addEventListener('keydown',e=>{
+  if(!$('#sheet').classList.contains('open')||e.target.tagName==='INPUT')return;
+  if(e.key===' '&&$('#rv')){e.preventDefault();$('#rv').click()}
+  else if(/^[1-4]$/.test(e.key)&&$('#act [data-g]')){$(`#act [data-g="${e.key}"]`).click()}
+  else if(e.key==='Escape')closeSheet();
+});
+
+/* ---------- Ansichten ---------- */
+const main=$('#main');
+const PETAL='M0 0 C-7 -6 -7 -15 -2.5 -17 L0 -14 L2.5 -17 C7 -15 7 -6 0 0 Z';
+const flower=(t,sc,st)=>`<g transform="${t}">${[0,72,144,216,288].map(r=>`<path d="${PETAL}" fill="#F7C5CF" ${st?'stroke="#FFFFFF" stroke-width="1.2"':''} transform="rotate(${r})"/>`).join('')}<circle r="3.3" fill="#E5A93A"/></g>`;
+const FACE=`<ellipse cx="100" cy="104" rx="54" ry="50" fill="#FFE6D8"/><g class="blink"><ellipse cx="78" cy="110" rx="9" ry="12" fill="#1E2747"/><ellipse cx="78" cy="115" rx="6" ry="6" fill="#3C4880"/><circle cx="81" cy="105" r="3.6" fill="#fff"/><circle cx="75" cy="116" r="1.8" fill="#fff"/><ellipse cx="122" cy="110" rx="9" ry="12" fill="#1E2747"/><ellipse cx="122" cy="115" rx="6" ry="6" fill="#3C4880"/><circle cx="125" cy="105" r="3.6" fill="#fff"/><circle cx="119" cy="116" r="1.8" fill="#fff"/></g><ellipse cx="64" cy="128" rx="9" ry="5" fill="#F59AAE" opacity=".75"/><ellipse cx="136" cy="128" rx="9" ry="5" fill="#F59AAE" opacity=".75"/><path d="M92 127 Q100 139 108 127 Z" fill="#A82833"/><path class="ahoge" d="M102 36 Q96 14 117 9 Q106 20 108 34" fill="none" stroke="#2A3360" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 80 Q38 126 50 148 Q58 128 62 84 Z" fill="#2A3360"/><path d="M160 80 Q162 126 150 148 Q142 128 138 84 Z" fill="#2A3360"/><path d="M42 100 Q40 38 100 34 Q160 38 158 100 Q150 86 140 90 Q134 72 120 80 Q112 64 98 76 Q86 62 76 80 Q62 72 58 92 Q50 88 42 100 Z" fill="#2A3360"/>`;
+const HAIR=`<path d="M40 96 Q38 30 100 26 Q162 30 160 96 L162 142 Q150 152 138 144 L136 112 L64 112 L62 144 Q50 152 38 142 Z" fill="#2A3360"/>`;
+const MOMO_SMALL=`<svg width="36" height="39" viewBox="30 4 140 150" aria-hidden="true">${HAIR}${FACE}${flower('translate(138 60) scale(1.15)')}</svg>`;
+const MOMO_BIG=`<svg width="168" height="202" viewBox="0 0 200 240" aria-hidden="true"><ellipse class="shadow" cx="100" cy="233" rx="40" ry="5" fill="#1E2747" opacity=".14"/><g class="float"><g class="wave"><path d="M114 170 Q134 166 146 140 L160 146 Q150 178 122 188 Z" fill="#A82833"/><circle cx="153" cy="133" r="9" fill="#FFE6D8"/></g><path d="M86 170 Q66 176 58 200 L71 207 Q78 190 92 186 Z" fill="#A82833"/><circle cx="63" cy="207" r="8" fill="#FFE6D8"/>${HAIR}<rect x="92" y="146" width="16" height="22" fill="#F9CFBF"/><path d="M72 230 Q66 188 86 164 L114 164 Q134 188 128 230 Q100 236 72 230 Z" fill="#CF3440"/><path d="M90 164 L100 182 L110 164 Z" fill="#F9CFBF"/><path d="M86 162 L100 186 L114 162" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><rect x="75" y="198" width="50" height="13" rx="4" fill="#F7C5CF"/><rect x="75" y="203" width="50" height="3" fill="#E5A93A"/>${FACE}<path d="M64 56 Q80 44 102 43" fill="none" stroke="#46528C" stroke-width="5" stroke-linecap="round"/>${flower('translate(138 60)',1,1)}</g></svg>`;
+const FLAME=`<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c1.2 3.6 5.5 6 5.5 11.2a5.5 5.5 0 0 1-11 0c0-2.6 1.3-4.2 2.6-5.4c.2 1.7 1 2.8 2.2 3.2C12.6 9 11 5.6 12 2.5z" fill="#E5A93A"/><path d="M12 13.2c1 1.2 2.4 2.1 2.4 3.8a2.4 2.4 0 0 1-4.8 0c0-1.4.9-2.3 2.4-3.8z" fill="#F7D58A"/></svg>`;
+const PLAY=`<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.2-6.5a1 1 0 0 0 0-1.7L9.5 4.6A1 1 0 0 0 8 5.5z" fill="#fff"/></svg>`;
+const petals=()=>[[30,8,-2,14,'#fff'],[110,9,-6,12,'#EE8FA6'],[190,7.5,-3.5,16,'#fff'],[250,8.5,-1,13,'#EE8FA6'],[300,10,-7,15,'#fff'],[150,11,-9,12,'#fff'],[70,9.5,-4.5,14,'#EE8FA6']].map(([l,d,dl,sz,c])=>`<span class="petal" aria-hidden="true" style="left:${l}px;animation-duration:${d}s;animation-delay:${dl}s"><svg width="${sz}" height="${sz}" viewBox="-9 -18 18 19"><path d="${PETAL}" fill="${c}"/></svg></span>`).join('');
+const WAVES=`<svg class="waves" viewBox="0 0 350 92" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><pattern id="seigaiha" width="40" height="20" patternUnits="userSpaceOnUse"><g fill="var(--pink)" stroke="#fff" stroke-width="1.4" stroke-opacity=".85">${[[0,10],[40,10],[20,20]].map(([x,y])=>[19,14,9,4].map(r=>`<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')).join('')}</g></pattern></defs><rect width="350" height="92" fill="url(#seigaiha)"/></svg>`;
+function heatHtml(weeks=18){
+  const cells=[];
+  const start=new Date(Date.now()-4*HOUR);start.setDate(start.getDate()-((start.getDay()+6)%7)-(weeks-1)*7);
+  for(let i=0;i<weeks*7;i++){const x=new Date(start);x.setDate(start.getDate()+i);const k=x.getFullYear()+'-'+pad2(x.getMonth()+1)+'-'+pad2(x.getDate());const v=S.log[k]?(S.log[k].r||0)+(S.log[k].n||0):0;
+    const fut=x>new Date(Date.now()-4*HOUR);cells.push(`<i class="${fut?'':v>=60?'l3':v>=20?'l2':v>0?'l1':''}" title="${k}: ${v} Karten" ${fut?'style="opacity:.3"':''}></i>`)}
+  return `<div class="heat" aria-label="Lerntage der letzten ${weeks} Wochen">${cells.join('')}</div>`;
+}
+let momoTaps=0;
+function momoLines(){
+  const due=dueList().length,nl=Math.min(newLeft(),nextNew(newLeft()).length),st=streak(),l=L(),h=new Date().getHours();
+  const greet=h<11?['おはよう！','Guten Morgen!']:h<18?['こんにちは！','Hallo!']:['こんばんは！','Guten Abend!'];
+  const lines=[];
+  if(!Object.keys(S.srs).length)lines.push([greet[0],'Ich bin Momo. Lass uns mit Hiragana anfangen, Schritt für Schritt.']);
+  else if(due||nl)lines.push([greet[0],`${greet[1]} Heute warten ${due} Wiederholungen und ${nl} neue Inhalte.`]);
+  else lines.push(['おつかれさま！','Für heute ist alles geschafft. Morgen geht’s weiter!']);
+  if(st>1)lines.push(['すごい！',`${st} Tage am Stück gelernt. Weiter so!`]);
+  lines.push(['がんばって！','Sag jede Antwort laut, bevor du die Karte umdrehst.']);
+  lines.push(['いっしょに！','Komm, wir üben zusammen ein paar Karten.']);
+  lines.push(['ちょっとずつ','Lieber jeden Tag ein bisschen als selten viel.']);
+  return lines;
+}
+function vHeute(){
+  const due=dueList().length,nl=Math.min(newLeft(),nextNew(newLeft()).length),l=L(),st=streak(),lvl=currentLevel();
+  const nx=nextNew(1)[0];const nxi=nx&&ITEMS.get(nx);
+  const ch=nxi?(nxi.t==='kana'?nxi.x.c:nxi.t==='kanji'?nxi.x.k:nxi.t==='vocab'?([...nxi.x.w].find(c=>/[\u4e00-\u9fff]/.test(c))||nxi.x.w[0]):'文'):'完';
+  const steps=[
+    ['復','Wiederholen',due?`${due} Karten sind heute fällig`:'Alles wiederholt',!due,'rev'],
+    ['新','Neu lernen',nl?`${nl} neue Inhalte aus ${LNAME(lvl)}`:(l.n?`${l.n} neue Inhalte gelernt`:'Tageslimit erreicht'),!nl,'new'],
+    ['書','Schreiben','Drei Zeichen mit Strichfolge',(l.w||0)>=3,'write'],
+    ['話','Hören & Sprechen','Fünf Sätze nachsprechen',(l.sp||0)>=5,'speak']];
+  const doneN=steps.filter(s=>s[3]).length,allDone=doneN===4;
+  const lines=momoLines(),line=lines[momoTaps%lines.length];
+  const lv=VOCAB.filter(v=>isLearned(v.id));const pool=lv.length?lv:VOCAB.filter(v=>v.n===5&&/[\u4e00-\u9fff]/.test(v.w));
+  const dayN=Math.floor(dayStart()/DAY);const wod=pool[dayN%pool.length];
+  const off=151-151*doneN/4;
+  main.innerHTML=`<header class="top"><div class="brand"><span class="ava">${MOMO_SMALL}</span><h1><span class="yuji" lang="ja">もも</span><small>Momo</small></h1></div>
+   <p class="pill" aria-label="${st} Tage Serie">${FLAME}<b>${st}</b><span>${st===1?'Tag':'Tage'}</span></p></header>
+  <section class="stage" aria-label="Momo begrüßt dich"><span class="disc" aria-hidden="true"></span>${WAVES}${petals()}
+   <div class="momo ${momoTaps===0?'drop':momoTaps%2?'hopA':'hopB'}"><button class="tap" id="momo" aria-label="Momo antippen">${MOMO_BIG}</button></div>
+   <div class="bubble ${momoTaps===0?'popA':momoTaps%2?'popA':'popB'}" aria-live="polite"><p class="yuji" lang="ja">${esc(line[0])}</p><p class="de">${esc(line[1])}</p></div>
+   <p class="hint"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#CF3440" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10"/><path d="M12 9.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.8a5 5 0 0 1-4-2L5 15.5a1.5 1.5 0 0 1 2.3-1.9L9 15"/></svg>Tippe auf Momo</p>
+  </section>
+  <button class="next tap" id="startAll"><span class="sq" lang="ja" aria-hidden="true">${esc(ch)}</span><span class="tx"><small>${allDone?'Heute geschafft · freiwillig weiterüben':'Tageslektion · '+LNAME(lvl)}</small><b>${nxi&&!allDone?esc(kindName(nxi))+': '+esc(nxi.t==='gram'?nxi.x.t:nxi.t==='vocab'?nxi.x.m:nxi.t==='kanji'?nxi.x.m:nxi.x.r):allDone?'Hören & Sprechen':'Wiederholen'}</b>
+   <span class="prog"><span class="tr"><i class="grow" style="width:${doneN/4*100}%"></i></span><span>${doneN}/4</span></span></span><span class="play" aria-hidden="true">${PLAY}</span></button>
+  <div class="duo"><article><h2>Tagesziel</h2><div class="row" style="gap:10px;flex-wrap:nowrap"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="var(--pink2)" stroke-width="7"/><circle class="ring" cx="28" cy="28" r="24" fill="none" stroke="var(--red)" stroke-width="7" stroke-linecap="round" stroke-dasharray="151" stroke-dashoffset="${off}" transform="rotate(-90 28 28)"/></svg>
+    <p style="margin:0;display:flex;flex-direction:column"><b style="font-size:24px;font-weight:900;line-height:1.1">${doneN}</b><span class="small mute">von 4 Schritten</span></p></div><p class="small mute" style="margin:0">${allDone?'Stempel für heute verdient!':`Noch ${4-doneN} ${4-doneN===1?'Schritt':'Schritte'} für heute`}</p></article>
+   <article><h2>Wort des Tages</h2><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="jp" lang="ja" style="font-size:${wod.w.length>2?30:44}px;line-height:1;color:var(--red)">${esc(wod.w)}</span>${spkBtn(wod.r,'Aussprache abspielen')}</div>
+    <p style="margin:0;display:flex;flex-direction:column;gap:2px"><span lang="ja" style="font-size:15px;font-weight:900">${esc(wod.r)}</span><span class="small mute">${esc(wod.m)}</span></p></article></div>
+  <h2>Deine Schritte heute</h2>
+  <ol class="steps">${steps.map((s,i)=>`<li class="${s[3]?'done':''}"><span class="ic" aria-hidden="true">${s[0]}</span><span><b>${i+1}. ${s[1]}</b><small>${s[2]}</small></span><button class="btn sm tap" data-start="${s[4]}">${s[3]?'Extra':'Start'}</button></li>`).join('')}</ol>
+  <div class="card"><b>Tipp von Momo</b><p class="small" style="margin:4px 0 0;color:var(--body)">${esc(TIPS[(new Date().getDate())%TIPS.length])}</p></div>`;
+  $('#momo').onclick=()=>{momoTaps++;const y=window.scrollY;vHeute();window.scrollTo(0,y)};
+  $('#startAll').onclick=()=>startSession(allDone?'speak':'all');
+  main.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>{const m=b.dataset.start;if(m==='new'&&!newLeft())extraNew();else startSession(m)});
+}
+function extraNew(){logDay('bonus',5);toast('5 zusätzliche neue Inhalte freigeschaltet');startSession('new')}
+const TIPS=['Sag bei jeder Karte die Antwort laut, bevor du sie aufdeckst. Das trainiert Sprechen und Gedächtnis zugleich.','Drück lieber einmal zu oft „Nochmal“ als zu selten. Ehrliches Bewerten macht die Wiederholungen kürzer.','Lerne lieber jeden Tag 15 Minuten als einmal pro Woche zwei Stunden.','Die Partikel は wird „wa“ gesprochen, を „o“ und へ „e“.','Japanische Verben stehen immer am Satzende. Warte beim Hören bis zum Schluss!','Lange Vokale zählen doppelt: おばさん (Tante) und おばあさん (Großmutter).','Schreib neue Kanji mit dem Finger auf den Tisch, wenn du gerade kein Papier hast.','Beschrifte Dinge in deiner Wohnung mit Haftzetteln auf Japanisch.','Schau eine Serie mit japanischem Ton und japanischen Untertiteln. Schon fünf Minuten am Tag helfen.','Wenn du einen Tag verpasst, mach am nächsten Tag nur die Wiederholungen und keine neuen Inhalte.'];
+let kursL=null,kursT=null;
+function vKurs(){
+  kursL=kursL??currentLevel();
+  const subs=kursL==='kana'?[['h','Hiragana'],['k','Katakana']]:[['kanji','Kanji'],['vocab','Vokabeln'],['gram','Grammatik']];
+  if(!subs.some(s=>s[0]===kursT))kursT=subs[0][0];
+  let body='';
+  const cls=id=>isSolid(id)?'m':isLearned(id)?'l':'';
+  if(kursL==='kana'){const ks=KANA.filter(k=>k.s===kursT);const groups=[...new Set(ks.map(k=>k.g))];
+    body=groups.map(g=>`<h3>${esc(g)}</h3><div class="tiles">${ks.filter(k=>k.g===g).map(k=>`<button class="tile tap ${cls(k.id)}" data-id="${esc(k.id)}" aria-label="${esc(k.c)} ${esc(k.r)}">${esc(k.c)}<small>${esc(k.r)}</small></button>`).join('')}</div>`).join('');}
+  else if(kursT==='kanji'){const ks=KANJI.filter(k=>k.n===kursL);body=`<p class="small mute" style="margin:0">${ks.length} Kanji, sortiert nach Häufigkeit.</p><div class="tiles">${ks.map(k=>`<button class="tile tap ${cls('j:'+k.k)}" data-id="j:${esc(k.k)}" title="${esc(k.m)}">${esc(k.k)}</button>`).join('')}</div>`}
+  else if(kursT==='vocab'){const vs=VOCAB.filter(v=>v.n===kursL);const th=[...new Set(vs.map(v=>v.t))];
+    const row=v=>`<button class="item" data-id="${esc(v.id)}"><span class="jp">${esc(v.w)}</span><span>${esc(v.m)}${v.w!==v.r?` <span class="small mute jp">${esc(v.r)}</span>`:''}</span><span class="dot ${cls(v.id)}"></span></button>`;
+    const core=th.filter(t=>!vs.find(v=>v.t===t).s),sup=th.filter(t=>vs.find(v=>v.t===t).s);
+    body=`<p class="small mute" style="margin:0">${vs.filter(v=>!v.s).length} Kernwörter nach Thema, dazu ${vs.filter(v=>v.s).length} Ergänzungswörter aus dem Wörterbuch.</p>`+core.map(t=>`<h3>${esc(t)}</h3><div class="list">${vs.filter(v=>v.t===t).map(row).join('')}</div>`).join('')+
+    (sup.length?`<h2>Ergänzungswortschatz</h2><p class="small mute" style="margin:0">Häufige Wörter mit Kanji dieser Stufe, deutsche Bedeutungen aus JMdict. Sie kommen nach den Kernwörtern dran.</p>`+sup.map(t=>{const a=vs.filter(v=>v.t===t);return `<details class="card"><summary>${esc(t)} <span class="small mute">${a.filter(v=>isLearned(v.id)).length} / ${a.length}</span></summary><div class="list">${a.map(row).join('')}</div></details>`}).join(''):'')}
+  else{const gs=GRAM.filter(g=>g.n===kursL);body=`<div class="list">${gs.map(g=>`<button class="item" data-id="${esc(g.id)}"><span class="jp">${esc(g.t)}</span><span>${esc(g.m)}</span><span class="dot ${cls(g.id)}"></span></button>`).join('')}</div>`}
+  const ids=kursL==='kana'?ORDER.kana:ORDER[kursL];const ln=ids.filter(isLearned).length;
+  const stampsGot=LEVELS.filter(l=>ORDER[l].every(isLearned)).length;
+  main.innerHTML=`<header><h1>Lernen <span class="yuji" lang="ja">学ぶ</span></h1><p class="sub">${stampsGot} von 6 Stufen gestempelt · Tippe auf ein Element für Details</p></header>
+  <a class="next tap" href="#grundlagen" style="text-decoration:none;color:inherit"><span class="sq" lang="ja" aria-hidden="true" style="background:var(--navy)">基</span><span class="tx"><small>Schrift, Satzbau, Partikeln, Aussprache, JLPT</small><b>Grundlagen lesen</b></span><span class="play" aria-hidden="true">${PLAY}</span></a>
+  <div class="seg" role="group" aria-label="Stufe">${LEVELS.map(l=>`<button aria-pressed="${l===kursL}" data-l="${l}">${LNAME(l)}</button>`).join('')}</div>
+  <div class="card"><div class="barrow" style="margin:0"><span>${LNAME(kursL)}</span><div class="bar"><i style="width:${ids.length?ln/ids.length*100:0}%"></i><i style="width:${ids.length?ids.filter(isSolid).length/ids.length*100:0}%"></i></div><span>${ln} / ${ids.length}</span></div>
+   <p class="small mute" style="margin:8px 0 0"><span class="dot l"></span> gelernt &nbsp; <span class="dot m"></span> gefestigt (Abstand ≥ 3 Wochen)</p></div>
+  <div class="tabs" role="group" aria-label="Bereich">${subs.map(s=>`<button aria-pressed="${s[0]===kursT}" data-t="${s[0]}">${s[1]}</button>`).join('')}</div>${body}`;
+  main.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{kursL=b.dataset.l==='kana'?'kana':+b.dataset.l;kursT=null;vKurs()});
+  main.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{kursT=b.dataset.t;vKurs()});
+  main.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>detail(b.dataset.id));
+}
+function detail(id){
+  const it=ITEMS.get(id),r=rec(id);
+  $('#mbox').innerHTML=`<div class="row" style="justify-content:space-between"><span class="chip">${esc(kindName(it))} · ${LNAME(it.l)}</span><button class="btn sm" id="mx">Schließen</button></div>${lessonHtml(it)}
+  <div class="card">${r?`<div class="small">Nächste Wiederholung: <b>${new Date(r[2]).toLocaleDateString('de-DE')}</b> · Stabilität ${r[0]<1?'unter 1 Tag':Math.round(r[0])+' Tage'} · ${r[4]}× geübt</div>`:'<div class="small mute">Noch nicht gelernt.</div>'}
+  <div class="row" style="margin-top:10px">${r?'<button class="btn sm" id="mreset">Neu lernen</button>':'<button class="btn sm" id="mknow">Kenne ich schon</button>'}</div></div>`;
+  $('#modal').classList.add('open');$('#mx').focus();
+  $('#mx').onclick=closeModal;
+  const k=$('#mknow');if(k)k.onclick=()=>{S.srs[id]=[30,4,dayStart()+30*DAY,Date.now(),1,0];touch(chunkOf(id));closeModal();toast('Als bekannt markiert. Kommt in 30 Tagen zur Kontrolle.')};
+  const rs=$('#mreset');if(rs)rs.onclick=()=>{delete S.srs[id];touch(chunkOf(id));closeModal();toast('Zurückgesetzt. Kommt wieder als neuer Inhalt.')};
+}
+function closeModal(){$('#modal').classList.remove('open');route()}
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal').classList.contains('open'))closeModal()});
+let wSet='h',wCh=null;
+function vSchreiben(){
+  const sets=[['h','ひらがな'],['k','カタカナ'],['5','N5'],['4','N4'],['3','N3'],['2','N2'],['1','N1']];
+  const chars=wSet==='h'||wSet==='k'?KANA.filter(k=>k.s===wSet&&k.g!=='Yōon (Kombinationen)').map(k=>k.c):KANJI.filter(k=>k.n===+wSet).map(k=>k.k);
+  if(!wCh||!chars.includes(wCh))wCh=chars[0];
+  const info=wSet==='h'||wSet==='k'?KANA.find(k=>k.c===wCh):KANJI.find(k=>k.k===wCh);
+  main.innerHTML=`<header><h1>Schreiben <span class="yuji" lang="ja">書く</span></h1><p class="sub">Strichfolge ansehen, dann im rechten Kästchen nachschreiben.</p></header>
+  <div class="seg" role="group" aria-label="Zeichensatz" style="overflow-x:auto">${sets.map(s=>`<button aria-pressed="${s[0]===wSet}" data-w="${s[0]}" ${s[1].length>3?'lang="ja" style="font-size:13px"':''}>${s[1]}</button>`).join('')}</div>
+  <div class="card" style="display:flex;flex-direction:column;gap:12px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div class="row" style="gap:12px;flex-wrap:nowrap"><span class="jp" style="font-size:44px;line-height:1;color:var(--red)">${esc(wCh)}</span><span><b style="font-size:17px">${esc(info.r||info.m)}</b>${info.on?`<br><span class="small mute jp">${esc(info.on.slice(0,2).join('、'))} ${info.kun.slice(0,2).map(kunFmt).join('、')}</span>`:''}</span></div>${spkBtn(info.c||sayOf(ITEMS.get('j:'+info.k)))}</div>${writingBlock(wCh)}</div>
+  <h2>Zeichen</h2><div class="tiles">${chars.map(c=>`<button class="tile tap ${c===wCh?'on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+  main.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{wSet=b.dataset.w;wCh=null;vSchreiben()});
+  main.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{wCh=b.dataset.c;vSchreiben();window.scrollTo({top:0,behavior:'smooth'})});
+}
+function vKarten(){
+  const due=dueList(),nl=Math.min(newLeft(),nextNew(newLeft()).length);
+  const by={kana:0,kanji:0,vocab:0,gram:0};due.forEach(id=>{const it=ITEMS.get(id.startsWith('r:')?id.slice(2):id);if(it)by[it.t]++});
+  const fc=[];const ds=dayStart();for(let i=0;i<7;i++){fc.push(Object.values(S.srs).filter(r=>i===0?r[2]<ds+DAY:r[2]>=ds+i*DAY&&r[2]<ds+(i+1)*DAY).length)}
+  const mx=Math.max(1,...fc);
+  main.innerHTML=`<header><h1>Karten <span class="yuji" lang="ja">単語</span></h1><p class="sub">Heute fällig: ${due.length} ${due.length===1?'Karte':'Karten'}</p></header>
+  <div class="deck"><div class="face" style="padding:26px 18px"><div class="jp" style="font-size:96px;line-height:1.1;color:${due.length?'var(--ink)':'var(--red)'}">${due.length?esc((ITEMS.get(due[0].replace(/^r:/,''))||{x:{}}).x.k||(ITEMS.get(due[0].replace(/^r:/,''))||{x:{}}).x.c||'復'):'完'}</div>
+   <p style="margin:8px auto 0;font-weight:900;font-size:18px">${due.length?'Bereit zum Wiederholen':'Alles wiederholt!'}</p>
+   <p class="small mute" style="margin:4px auto 0">${due.length?`${by.kana} Kana · ${by.kanji} Kanji · ${by.vocab} Wörter · ${by.gram} Grammatik`:'Neue Karten warten trotzdem auf dich.'}</p></div></div>
+  <div class="duo" style="margin-top:6px"><button class="btn pri tap" id="kRev" style="min-height:56px;border-radius:28px" ${due.length?'':'disabled'}>Wiederholen</button><button class="btn tap" id="kNew" style="min-height:56px;border-radius:28px;color:var(--red)">Neue lernen${nl?` (${nl})`:''}</button></div>
+  <button class="btn tap" id="kSpk" style="min-height:52px;border-radius:26px">Hören &amp; Sprechen üben</button>
+  <section class="card"><h2 style="margin:0 0 8px">Die nächsten 7 Tage</h2>${fc.map((n,i)=>`<div class="barrow"><span>${i===0?'Heute':new Date(ds+i*DAY+6*HOUR).toLocaleDateString('de-DE',{weekday:'short',day:'numeric'})}</span><div class="bar"><i style="width:${n/mx*100}%;background:var(--red)"></i></div><span>${n} Karten</span></div>`).join('')}</section>
+  <p class="small mute" style="margin:0">Tasten am PC: Leertaste dreht die Karte um, 1–4 bewertet. So plant Momo: „Nochmal“ kommt heute wieder, „Gut“ in ein paar Tagen, „Leicht“ deutlich später.</p>`;
+  $('#kRev').onclick=()=>startSession('rev');
+  $('#kNew').onclick=()=>{if(!newLeft())extraNew();else startSession('new')};
+  $('#kSpk').onclick=()=>startSession('speak');
+}
+function vGrundlagen(){
+  main.innerHTML=$('#t-grundlagen').innerHTML;
+  main.querySelectorAll('[data-to]').forEach(a=>a.onclick=e=>{e.preventDefault();document.getElementById(a.dataset.to).scrollIntoView({behavior:'smooth'})});
+}
+function vFortschritt(){
+  const lvl=currentLevel();
+  const words=VOCAB.filter(v=>isLearned(v.id)).length,kanaSolid=ORDER.kana.filter(isSolid).length,kanaL=ORDER.kana.filter(isLearned).length;
+  const wk=[];const base=new Date(Date.now()-4*HOUR);const mon=new Date(base);mon.setDate(base.getDate()-((base.getDay()+6)%7));
+  for(let i=0;i<7;i++){const x=new Date(mon);x.setDate(mon.getDate()+i);const k=x.getFullYear()+'-'+pad2(x.getMonth()+1)+'-'+pad2(x.getDate());const v=S.log[k];const ok=v&&((v.r||0)+(v.n||0))>0;const now=k===today();
+    wk.push(`<div><span class="d ${ok?'ok stamp':now?'now':''}" aria-label="${['Mo','Di','Mi','Do','Fr','Sa','So'][i]}: ${ok?'gelernt':'nicht gelernt'}">${ok?`<svg width="18" height="18" viewBox="-18 -18 36 36" aria-hidden="true">${[0,72,144,216,288].map(r=>`<path d="${PETAL}" fill="currentColor" transform="rotate(${r})"/>`).join('')}</svg>`:''}</span>${['Mo','Di','Mi','Do','Fr','Sa','So'][i]}</div>`)}
+  const SK={kana:'あ',5:'五',4:'四',3:'三',2:'二',1:'一'};
+  const stamps=LEVELS.map(l=>{const ids=ORDER[l],p=ids.filter(isLearned).length/ids.length,got=p>=1;return `<div><span class="st ${got?'got stamp':''}" lang="ja" style="${got?'transform:rotate(-6deg)':''}" aria-label="${LNAME(l)}: ${Math.round(p*100)} %">${SK[l]}${got?'':`<i style="height:${Math.round(p*100)}%"></i>`}</span>${LNAME(l)}<br>${Math.round(p*100)} %</div>`}).join('');
+  const rows=LEVELS.map(l=>{
+    const ids=ORDER[l];
+    const parts=l==='kana'?[['Hiragana',ids.filter(i=>i.startsWith('h:'))],['Katakana',ids.filter(i=>i.startsWith('k:'))]]:[['Kanji',ids.filter(i=>i.startsWith('j:'))],['Vokabeln',ids.filter(i=>i.startsWith('v:'))],['Grammatik',ids.filter(i=>i.startsWith('g:'))]];
+    return `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><b class="yuji" style="color:var(--red);font-size:18px">${LNAME(l)}</b>${parts.filter(p=>p[1].length).map(([n,a])=>{const ln=a.filter(isLearned).length,so=a.filter(isSolid).length;return `<div class="barrow"><span>${n}</span><div class="bar" role="img" aria-label="${n}: ${ln} von ${a.length} gelernt, ${so} gefestigt"><i style="width:${ln/a.length*100}%"></i><i style="width:${so/a.length*100}%"></i></div><span>${ln} / ${a.length}</span></div>`}).join('')}</div>`}).join('');
+  let rv=0,ok=0;for(let i=0;i<30;i++){const k=dkey(Date.now()-i*DAY),x=S.log[k];if(x){rv+=x.r||0;ok+=x.ok||0}}
+  const mins=Object.values(S.log).reduce((a,x)=>a+(x.min||0),0);const st=streak();
+  main.innerHTML=`<header class="row" style="flex-wrap:nowrap;gap:14px"><span class="ava" style="width:60px;height:60px;border-radius:30px">${MOMO_SMALL}</span><div><h1>Profil <span class="yuji" lang="ja">わたし</span></h1><p class="sub">Stufe ${LNAME(lvl)} · ${Object.keys(S.srs).length} Inhalte gelernt</p></div></header>
+  <div class="stats3"><div><b>${st} ${FLAME}</b><span>Tage am Stück</span></div><div><b>${words}</b><span>Wörter gelernt</span></div><div><b>${kanaSolid}<span style="font-size:14px;color:var(--mute)">/208</span></b><span>Kana sicher (${kanaL} gelernt)</span></div></div>
+  <section class="card"><h2 style="margin:0 0 12px">Diese Woche</h2><div class="week">${wk.join('')}</div></section>
+  <section class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">Stempelbuch</h2><span class="small mute">${LEVELS.filter(l=>ORDER[l].every(isLearned)).length} von 6</span></div><div class="stamps">${stamps}</div></section>
+  <section class="card"><h2 style="margin:0">Fortschritt pro Stufe</h2><p class="small mute" style="margin:4px 0 0">Hell: gelernt · Rot: gefestigt (≥ 3 Wochen sicher)</p>${rows}
+   <div class="row" style="justify-content:space-between;margin-top:12px"><span class="small mute">Trefferquote 30 Tage</span><b>${rv?Math.round(ok/rv*100)+' %':'–'}</b></div>
+   <div class="row" style="justify-content:space-between"><span class="small mute">Gesamte Lernzeit</span><b>${mins} Min.</b></div></section>
+  <section class="card"><h2 style="margin:0 0 10px">Lerntage</h2>${heatHtml(20)}</section>
+  <section class="card"><h2 style="margin:0 0 4px">Einstellungen</h2>
+   <label class="set"><span>Neue Inhalte pro Tag</span><select class="sel" id="perDay">${[5,10,15,20,30,40].map(n=>`<option ${S.set.perDay===n?'selected':''}>${n}</option>`).join('')}</select></label>
+   <label class="set"><span>Neue Inhalte aus</span><select class="sel" id="lvl"><option value="auto">Automatisch (${LNAME(currentLevel())})</option>${LEVELS.map(l=>`<option value="${l}" ${String(S.set.level)===String(l)?'selected':''}>${LNAME(l)}</option>`).join('')}</select></label>
+   <label class="set"><span>Momo spricht<small>Aussprache automatisch abspielen</small></span><input type="checkbox" class="switch" id="auto" ${S.set.auto?'checked':''}></label>
+   <label class="set"><span>Umgekehrt abfragen<small>Vokabeln auch Deutsch → Japanisch</small></span><input type="checkbox" class="switch" id="rev" ${S.set.rev?'checked':''}></label>
+   <div class="set"><span>Kana schon gelernt?</span><span class="row" style="justify-content:flex-end"><button class="btn sm" data-known="h:">Hiragana kann ich</button><button class="btn sm" data-known="k:">Katakana kann ich</button></span></div>
+   <div class="set" style="flex-wrap:wrap"><button class="btn sm" id="exp">Sicherung kopieren</button><button class="btn sm" id="impB">Sicherung einfügen</button><button class="btn sm" id="rst" style="color:var(--red)">Alles zurücksetzen</button></div>
+   <div id="impBox" hidden><textarea id="impT" rows="4" style="width:100%;font:14px monospace;border-radius:16px;padding:10px;background:var(--bg);color:var(--ink);border:2px solid var(--line)" placeholder="Sicherung hier einfügen"></textarea><button class="btn sm ind" id="impGo">Wiederherstellen</button></div>
+  </section>
+  <p class="small mute" style="margin:0">Dein Fortschritt wird in deinem Konto gespeichert, wenn du angemeldet bist, sonst nur in diesem Browser. Quellen und Lizenzen stehen unter <a href="#grundlagen">Grundlagen</a>.</p>`;
+  $('#perDay').onchange=e=>{S.set.perDay=+e.target.value;touch('meta')};
+  $('#lvl').onchange=e=>{S.set.level=e.target.value==='auto'||e.target.value==='kana'?e.target.value:+e.target.value;touch('meta');vFortschritt()};
+  $('#auto').onchange=e=>{S.set.auto=e.target.checked;touch('meta')};
+  $('#rev').onchange=e=>{S.set.rev=e.target.checked;if(S.set.rev){let n=0;for(const v of VOCAB)if(S.srs[v.id]&&!S.srs['r:'+v.id]){S.srs['r:'+v.id]=[W[2],D0(3),dayStart()+DAY+(n++%7)*DAY,Date.now(),0,0]}['n5','n4','n3','n2','n1'].forEach(touch)}touch('meta')};
+  main.querySelectorAll('[data-known]').forEach(b=>b.onclick=()=>{if(b.dataset.armed){ORDER.kana.filter(i=>i.startsWith(b.dataset.known)&&!S.srs[i]).forEach((i,n)=>{S.srs[i]=[20,4,dayStart()+(5+n%15)*DAY,Date.now(),1,0]});touch('kana');toast('Markiert. Die Zeichen kommen verteilt zur Kontrolle.');vFortschritt()}else{b.dataset.armed=1;b.textContent='Sicher? Nochmal tippen'}});
+  $('#exp').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(S));toast('Sicherung kopiert')}catch(e){toast('Kopieren nicht möglich')}};
+  $('#impB').onclick=()=>{$('#impBox').hidden=!$('#impBox').hidden};
+  $('#impGo').onclick=()=>{try{const o=JSON.parse($('#impT').value);if(!o.srs)throw 0;S=Object.assign(fresh(),o);CHUNKS.forEach(touch);toast('Wiederhergestellt');route()}catch(e){toast('Das ist keine gültige Sicherung')}};
+  $('#rst').onclick=e=>{const b=e.target;if(b.dataset.armed){const set=S.set;S=fresh();S.set=set;CHUNKS.forEach(touch);toast('Zurückgesetzt');route()}else{b.dataset.armed=1;b.textContent='Wirklich alles löschen? Nochmal tippen'}};
+}
+const VIEWS={heute:vHeute,kurs:vKurs,schreiben:vSchreiben,karten:vKarten,grundlagen:vGrundlagen,fortschritt:vFortschritt};
+function route(){
+  const h=(location.hash||'#heute').slice(1);const v=VIEWS[h]?h:'heute';const tab=v==='grundlagen'?'kurs':v;
+  document.querySelectorAll('nav.tabbar a').forEach(a=>{if(a.getAttribute('href')==='#'+tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  try{VIEWS[v]()}catch(e){main.innerHTML=`<p>Fehler beim Anzeigen: ${esc(e.message)}</p>`;console.error(e)}
+}
+window.addEventListener('hashchange',()=>{if($('#sheet').classList.contains('open')){$('#sheet').classList.remove('open');document.body.style.overflow='';sess=null}$('#modal').classList.remove('open');route();window.scrollTo(0,0)});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+loadData().then(()=>{route();connectDb()}).catch(e=>{main.innerHTML=`<p>Die Lerninhalte konnten nicht geladen werden. Bitte lade die Seite neu.</p><p class="small mute">${esc(e.message)}</p>`});
+}

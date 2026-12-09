@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFF6F7">
+<title>Momo Japanisch</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="favicon.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Momo"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="claude:search" content="Eine Japanisch-Lern-App im Handy-Stil mit dem Maskottchen Momo, vom ersten Hiragana bis JLPT N1. Man lernt täglich mit Karteikarten nach dem FSRS-Verfahren, neuen Kana, Kanji, Vokabeln und Grammatik, übt die Strichfolge und spricht Sätze nach. Rosa und rote Farben mit Kirschblüten, Stempeln und runder Tab-Leiste unten; ähnlich wie Duolingo, Anki oder WaniKani.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Yuji+Syuku&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: freundlich, verspielt, ermutigend – eine Handy-App mit Maskottchen Momo, die jeden Tag zum Lernen einlädt
+   IDEA: Momo-Entwurf des Nutzers: rosa Kirschblüten-Welt, Hanko-Stempel für Erfolge, schwebende Tab-Leiste unten
+   PICTURE: Momo-Bühne mit Seigaiha-Wellen und fallenden Blüten auf Start; die Lernkarte ist das Bild in Sitzungen
+   COLOUR and TYPE: Rosa #FFF6F7/#FAD3DB, Zinnoberrot #CF3440, Indigo #1E2747, Grün #5A7530; Zen Maru Gothic, Yuji Syuku, Klee One
+   LAYOUT: Handy-Spalte bis 480px, auf großen Bildschirmen mittig; Inhalte scrollen über der festen Tab-Leiste */
+:root{color-scheme:light dark;
+--bg:light-dark(#FFF6F7,#17141B);--card:light-dark(#FFFFFF,#231F29);--ink:light-dark(#1E2747,#F4EEF2);--mute:light-dark(#5B5F78,#B3ADBE);--body:light-dark(#3A4060,#D9D3DF);
+--pink:light-dark(#FAD3DB,#4A2632);--pink2:light-dark(#FBE1E6,#33232B);--pink3:light-dark(#FDE7EC,#2B2027);--rose:light-dark(#F7C5CF,#6B3442);--line:light-dark(#F6DDE2,#3A2F38);
+--red:light-dark(#CF3440,#F0606B);--red2:light-dark(#A82833,#F28A93);--navy:#1E2747;--green:light-dark(#5A7530,#8DB35A);--greenbg:light-dark(#E8EEDA,#26301B);--gold:#E5A93A;
+--sh:0 6px 20px light-dark(rgba(30,39,71,.06),rgba(0,0,0,.35));--shr:0 10px 28px light-dark(rgba(207,52,64,.14),rgba(0,0,0,.4))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--pink2)}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.55 "Zen Maru Gothic","Hiragino Maru Gothic ProN","Yu Gothic",system-ui,sans-serif;overflow-x:clip;max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;position:relative}
+@media(min-width:520px){body{box-shadow:0 0 0 1px var(--line),0 30px 80px rgba(207,52,64,.12)}}
+.jp,.big{font-family:"Klee One","Zen Maru Gothic",serif;font-weight:600}
+.yuji{font-family:"Yuji Syuku",serif;font-weight:400}
+a{color:var(--red)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--navy);outline-offset:3px}
+.tap{transition:transform .2s cubic-bezier(.3,1.6,.5,1)}.tap:active{transform:scale(.95)}
+#sync{position:absolute;top:calc(env(safe-area-inset-top) + 8px);right:20px;font-size:11px;color:var(--mute);margin:0}
+main{padding:calc(env(safe-area-inset-top) + 40px) 20px calc(120px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px}
+main>*{margin-top:0;margin-bottom:0}
+h1{font-size:30px;font-weight:900;line-height:1.1;margin:0;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+h1 .yuji{font-size:22px;color:var(--red)}
+h2{font-size:17px;font-weight:900;line-height:1.25;margin:8px 0 0}
+h3{font-size:15px;font-weight:900;margin:14px 0 6px}
+p{max-width:68ch}
+.mute{color:var(--mute)}.small{font-size:13px}
+.sub{margin:6px 0 0;font-size:14px;color:var(--mute)}
+.card{background:var(--card);border-radius:24px;padding:16px;box-shadow:var(--sh)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{min-height:44px;padding:10px 20px;border-radius:22px;border:2px solid var(--line);background:var(--card);font-weight:900;font-size:15px}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
+.btn.ind{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.sm{min-height:40px;padding:6px 14px;font-size:14px}
+.chip{display:inline-block;padding:3px 10px;border-radius:99px;background:var(--pink2);color:var(--red);font-size:12px;font-weight:900;white-space:nowrap}
+.chip.red{background:var(--red);color:#fff}.chip.ok{background:var(--greenbg);color:var(--green)}
+/* Tab-Leiste */
+nav.tabbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));width:min(448px,calc(100% - 28px));height:72px;padding:0 6px;border-radius:28px;background:var(--card);border:1px solid var(--line);box-shadow:0 12px 32px light-dark(rgba(207,52,64,.16),rgba(0,0,0,.5));display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;z-index:10}
+nav.tabbar a{height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-decoration:none;color:var(--mute);font-size:11px;font-weight:700;border-radius:20px}
+nav.tabbar a>span:first-child{width:48px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center;transition:transform .2s cubic-bezier(.3,1.6,.5,1)}
+nav.tabbar a:active>span:first-child{transform:scale(.86)}
+nav.tabbar a[aria-current=page]{color:var(--red);font-weight:900}
+nav.tabbar a[aria-current=page]>span:first-child{background:var(--red);color:#fff;animation:tabPop .55s cubic-bezier(.3,1.8,.5,1) both}
+nav.tabbar svg{width:22px;height:22px}
+@keyframes tabPop{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
+/* Start */
+.top{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.brand{display:flex;align-items:center;gap:10px}
+.ava{flex-shrink:0;width:44px;height:44px;border-radius:13px;background:var(--pink);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.brand h1{flex-direction:column;gap:0;font-weight:400}
+.brand h1 .yuji{font-size:26px;line-height:1.1}
+.brand h1 small{font-size:12px;font-weight:700;color:var(--mute)}
+.pill{margin:0;display:flex;align-items:center;gap:6px;height:40px;padding:0 14px 0 10px;border-radius:20px;background:var(--card);box-shadow:0 4px 14px light-dark(rgba(207,52,64,.12),rgba(0,0,0,.3))}
+.pill b{font-size:17px;font-weight:900;font-variant-numeric:tabular-nums}.pill span{font-size:12px;font-weight:700;color:var(--mute)}
+.stage{position:relative;flex-shrink:0;height:300px;border-radius:32px;background:var(--pink);overflow:hidden}
+.stage .disc{position:absolute;left:-14px;top:60px;width:224px;height:224px;border-radius:50%;background:var(--pink3)}
+.stage .waves{position:absolute;left:0;bottom:0;width:100%;height:92px}
+.momo{position:absolute;left:8px;bottom:6px;width:168px;height:202px}
+.momo button{display:block;width:168px;height:202px;padding:0;border:0;background:transparent;border-radius:48px}
+.bubble{position:absolute;top:22px;right:16px;width:min(190px,52%);padding:14px 16px 16px;border-radius:22px;background:var(--card);box-shadow:0 10px 24px rgba(207,52,64,.14);transform-origin:0% 100%}
+.bubble::before{content:"";position:absolute;left:-6px;bottom:30px;width:18px;height:18px;border-radius:3px;background:var(--card);transform:rotate(45deg)}
+.bubble p{position:relative;margin:0}
+.bubble .yuji{font-size:23px;line-height:1.2;color:var(--red)}
+.bubble .de{margin-top:6px;font-size:14px;line-height:1.45;color:var(--body)}
+.hint{position:absolute;right:16px;bottom:16px;margin:0;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:16px;background:var(--card);font-size:12px;font-weight:700}
+.petal{position:absolute;top:-20px;animation:fall linear infinite}
+@keyframes fall{0%{transform:translate(0,0) rotate(0);opacity:0}12%{opacity:.95}100%{transform:translate(70px,340px) rotate(340deg);opacity:0}}
+.float{animation:float 3.2s ease-in-out infinite}@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+.shadow{transform-box:fill-box;transform-origin:center;animation:shadow 3.2s ease-in-out infinite}@keyframes shadow{0%,100%{transform:scaleX(1);opacity:.14}50%{transform:scaleX(.8);opacity:.07}}
+.blink{transform-box:fill-box;transform-origin:center;animation:blink 4.8s infinite}@keyframes blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+.wave{transform-box:fill-box;transform-origin:8% 84%;animation:wave 2s ease-in-out infinite}@keyframes wave{0%,100%{transform:rotate(0)}20%{transform:rotate(-16deg)}40%{transform:rotate(4deg)}60%{transform:rotate(-12deg)}80%{transform:rotate(2deg)}}
+.ahoge{transform-box:fill-box;transform-origin:20% 100%;animation:ahoge 2.6s ease-in-out infinite}@keyframes ahoge{0%,100%{transform:rotate(0)}50%{transform:rotate(12deg)}}
+.drop{animation:drop .9s cubic-bezier(.3,1.5,.5,1) both}@keyframes drop{0%{transform:translateY(-60px);opacity:0}60%{opacity:1}100%{transform:none;opacity:1}}
+.hopA{animation:hopA .75s cubic-bezier(.3,1.4,.5,1)}.hopB{animation:hopB .75s cubic-bezier(.3,1.4,.5,1)}
+@keyframes hopA{0%{transform:none}18%{transform:translateY(4px) scale(1.08,.9)}50%{transform:translateY(-30px) scale(.96,1.05)}80%{transform:translateY(0) scale(1.05,.95)}100%{transform:none}}
+@keyframes hopB{0%{transform:none}18%{transform:translateY(4px) scale(1.08,.9)}50%{transform:translateY(-30px) scale(.96,1.05)}80%{transform:translateY(0) scale(1.05,.95)}100%{transform:none}}
+.popA{animation:popA .45s cubic-bezier(.3,1.7,.5,1) both}.popB{animation:popB .45s cubic-bezier(.3,1.7,.5,1) both}
+@keyframes popA{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}@keyframes popB{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
+.grow{transform-origin:left center;animation:grow 1.2s .3s cubic-bezier(.2,.8,.2,1) both}@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.ring{animation:ring 1.4s .3s cubic-bezier(.2,.8,.2,1) both}@keyframes ring{from{stroke-dashoffset:151}}
+.stamp{animation:stamp .5s cubic-bezier(.3,1.6,.5,1) both}@keyframes stamp{0%{transform:scale(1.8);opacity:0}100%{transform:scale(1);opacity:1}}
+.next{display:flex;align-items:center;gap:14px;padding:16px;border-radius:24px;background:var(--card);box-shadow:var(--sh);border:0;width:100%;text-align:left}
+.next .sq{flex-shrink:0;width:60px;height:60px;border-radius:18px;background:var(--red);color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Yuji Syuku",serif;font-size:32px}
+.next .tx{flex:1;display:flex;flex-direction:column;gap:3px}
+.next .tx small{font-size:12px;font-weight:700;color:var(--mute)}.next .tx b{font-size:18px;font-weight:900;line-height:1.2}
+.play{flex-shrink:0;width:48px;height:48px;border-radius:24px;background:var(--navy);display:flex;align-items:center;justify-content:center}
+.prog{display:flex;align-items:center;gap:8px;margin-top:4px}.prog .tr{flex:1;height:8px;border-radius:4px;background:var(--pink2);overflow:hidden}.prog .tr i{display:block;height:100%;border-radius:4px;background:var(--red)}
+.prog span{font-size:12px;font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.duo article{display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:24px;background:var(--card);box-shadow:var(--sh)}
+.duo h2{margin:0;font-size:13px;font-weight:700;color:var(--mute)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.steps li{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 14px 12px 12px;border-radius:22px;background:var(--card);box-shadow:var(--sh)}
+.steps .ic{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:"Yuji Syuku",serif;font-size:22px;border:2px dashed light-dark(#E7C3CB,#5A4450);color:var(--mute)}
+.steps li.done .ic{border:0;background:var(--red);color:#fff;box-shadow:inset 0 0 0 3px var(--red),inset 0 0 0 5px rgba(255,255,255,.55)}
+.steps b{display:block;font-weight:900}.steps small{color:var(--mute);font-size:13px}
+.heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,11px);gap:3px;overflow-x:auto;padding-bottom:4px;justify-content:start}
+.heat i{width:11px;height:11px;border-radius:3px;background:var(--pink2)}
+.heat i.l1{background:var(--rose)}.heat i.l2{background:light-dark(#E07F8B,#B5505B)}.heat i.l3{background:var(--red)}
+/* Segmente */
+.seg{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);height:48px;padding:4px;border-radius:24px;background:var(--pink2);gap:2px}
+.seg button{border:0;padding:0 4px;background:transparent;border-radius:20px;font-size:14px;font-weight:900;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--red);box-shadow:0 4px 12px rgba(207,52,64,.16)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{min-height:38px;padding:6px 14px;border-radius:19px;border:2px solid var(--line);background:var(--card);font-size:14px;font-weight:900;color:var(--mute)}
+.tabs button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.barrow{display:grid;grid-template-columns:80px minmax(0,1fr) 84px;gap:10px;align-items:center;font-size:13px;font-weight:700;margin:6px 0}
+.barrow span:last-child{text-align:right;white-space:nowrap;color:var(--mute);font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--pink2);overflow:hidden;position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--rose);border-radius:4px}.bar i+i{background:var(--red)}
+/* Listen */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:8px}
+.tile{aspect-ratio:1;border:0;border-radius:16px;background:var(--card);box-shadow:var(--sh);display:grid;place-items:center;font-family:"Klee One";font-weight:600;font-size:26px;position:relative;padding:0}
+.tile.l{background:var(--pink2);color:var(--red2)}.tile.m{background:var(--red);color:#fff}
+.tile.on{box-shadow:inset 0 0 0 2px var(--red),var(--sh)}
+.tile small{position:absolute;bottom:3px;font-size:10px;font-family:"Zen Maru Gothic";font-weight:700;color:inherit;opacity:.7}
+.list{display:grid;gap:0;background:var(--card);border-radius:22px;box-shadow:var(--sh);padding:4px 14px}
+.item{display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 2px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;width:100%}
+.item:last-child{border-bottom:0}
+.item .jp{font-size:20px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--pink2);display:inline-block}.dot.l{background:var(--rose)}.dot.m{background:var(--red)}
+details.card summary{cursor:pointer;font-weight:900;min-height:32px;display:flex;align-items:center;gap:8px;justify-content:space-between}
+details.card .list{box-shadow:none;padding:0;margin-top:8px}
+/* Sitzung */
+.sheet{position:fixed;inset:0;background:var(--bg);z-index:20;display:none;flex-direction:column;overflow:auto;max-width:480px;margin:0 auto}
+.sheet.open{display:flex}
+.shead{display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 14px) 20px 10px;position:sticky;top:0;background:var(--bg);z-index:2}
+.shead .x{width:44px;height:44px;border-radius:22px;border:0;background:var(--card);box-shadow:var(--sh);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.shead .bar{flex:1;height:10px;border-radius:5px}.shead .bar i{background:var(--red);transition:width .3s}
+#scount{font-size:14px;font-weight:900;font-variant-numeric:tabular-nums;padding:6px 12px;border-radius:16px;background:var(--card);box-shadow:var(--sh);white-space:nowrap}
+#scount:empty{display:none}
+.sbody{flex:1;width:100%;padding:12px 20px calc(30px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.qkind{font-size:13px;color:var(--mute);font-weight:900;text-align:center}
+.deck{position:relative;padding:10px 8px 0}
+.deck::before,.deck::after{content:"";position:absolute;inset:16px 22px 0;border-radius:28px;background:var(--pink2);transform:rotate(5deg);z-index:0}
+.deck::after{background:var(--rose);transform:rotate(-4deg)}
+.face{position:relative;z-index:1;text-align:center;padding:30px 18px;border-radius:28px;background:var(--card);box-shadow:0 16px 40px light-dark(rgba(207,52,64,.16),rgba(0,0,0,.45))}
+.face .big{font-size:clamp(76px,26vw,128px);line-height:1.1;font-weight:600}
+.face .mid{font-size:clamp(30px,9vw,44px);line-height:1.3}
+.face .back{margin:18px -18px -30px;padding:22px 20px 26px;border-radius:0 0 28px 28px;background:var(--navy);color:#fff}
+.face .back .mute,.face .back .jp.mute{color:#D9DCEA}.face .back .hl{color:#F7C5CF}.face .back dt{color:#D9DCEA}
+.face .back .speak{background:rgba(255,255,255,.12);color:#fff}
+.sent{font-family:"Klee One";font-weight:600;font-size:clamp(21px,5.6vw,27px);line-height:1.65}
+.gap{display:inline-block;min-width:2.2em;border-bottom:3px solid var(--red);margin:0 3px}
+.hl{color:var(--red);font-weight:600}
+.kv{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 12px;text-align:left}
+.kv dt{color:var(--mute);font-size:13px;font-weight:700}.kv dd{margin:0}
+.grades{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.grades button{min-height:60px;border-radius:22px;border:2px solid var(--line);background:var(--card);font-weight:900;display:grid;line-height:1.15;padding:6px 2px;font-size:15px}
+.grades button small{font-weight:700;color:var(--mute);font-size:11px}
+.grades .g1{color:var(--red);border-color:light-dark(#F3C9D2,#6B3442)}.grades .g3{background:var(--green);border-color:var(--green);color:#fff}.grades .g3 small{color:#E8EEDA}
+input.txt{width:100%;min-height:56px;font-size:22px;font-weight:700;padding:8px 14px;border-radius:28px;border:2px solid var(--line);background:var(--card);color:var(--ink);text-align:center;font-family:inherit}
+.fb{padding:12px 16px;border-radius:20px;font-weight:900;display:flex;align-items:center;gap:10px}.fb.ok{background:var(--greenbg);color:var(--green)}.fb.no{background:var(--pink2);color:var(--red)}
+.speak{width:44px;height:44px;border-radius:22px;border:0;background:var(--pink2);color:var(--red);display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;flex-shrink:0}
+.speak svg{width:20px;height:20px}
+.write{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px;align-items:start}
+.pad{position:relative;width:100%;max-width:320px;aspect-ratio:1;border:2px solid var(--red);border-radius:20px;overflow:hidden;background:
+ linear-gradient(var(--pink),var(--pink)) center/1.5px 100% no-repeat,linear-gradient(var(--pink),var(--pink)) center/100% 1.5px no-repeat,var(--card);touch-action:none;margin:0 auto}
+.pad svg,.pad canvas{position:absolute;inset:0;width:100%;height:100%}
+.pad svg path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.lesson h2{font-size:26px}
+.ex{background:var(--card);border-radius:18px;padding:10px 14px;margin:8px 0;box-shadow:var(--sh)}
+.ex .jp{font-size:19px}.ex .r{font-size:13px;color:var(--mute)}
+.done-pic{text-align:center;padding:20px 10px 4px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.hanko{width:96px;height:96px;border-radius:50%;background:var(--red);color:#fff;display:flex;align-items:center;justify-content:center;font-family:"Yuji Syuku",serif;font-size:50px;transform:rotate(-8deg);box-shadow:inset 0 0 0 4px var(--red),inset 0 0 0 7px rgba(255,255,255,.55)}
+/* Grundlagen */
+.art{display:flex;flex-direction:column;gap:12px}
+.art>h2{font-size:20px;margin-top:14px}
+.art p,.art ul,.art ol{margin:0;color:var(--body)}
+.art li{margin:4px 0}
+.art table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card);border-radius:18px;overflow:hidden;box-shadow:var(--sh)}
+.art th,.art td{border-bottom:1px solid var(--line);padding:9px 8px;text-align:left;vertical-align:top}
+.art tr:last-child td{border-bottom:0}
+.art th{font-size:12px;color:var(--mute);font-weight:700}
+.art td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.art .jp{font-size:18px}
+.scroll{overflow-x:auto}
+.toc{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+.toc a{flex:none;padding:8px 14px;border-radius:18px;background:var(--card);box-shadow:var(--sh);text-decoration:none;color:var(--ink);font-size:13px;font-weight:900}
+.pitch{display:inline-flex;align-items:flex-end;font-family:"Klee One";font-size:21px;vertical-align:middle}
+.pitch span{padding:0 3px;border-top:2px solid transparent}.pitch span.h{border-top-color:var(--red)}.pitch span.d{border-right:2px solid var(--red)}.pitch span.p{color:var(--mute)}
+.back-link{display:inline-flex;align-items:center;gap:6px;font-weight:900;text-decoration:none;min-height:44px}
+.modal{position:fixed;inset:0;background:rgba(30,39,71,.45);z-index:30;display:none;align-items:flex-end;justify-content:center}
+.modal.open{display:flex}
+.mbox{background:var(--bg);width:100%;max-width:480px;max-height:92vh;overflow:auto;border-radius:28px 28px 0 0;padding:20px 20px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+select.sel{min-height:44px;font-size:16px;font-weight:700;font-family:inherit;padding:6px 12px;border-radius:22px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.set{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.set:last-child{border-bottom:0}.set small{display:block;color:var(--mute);font-size:12px}
+.switch{appearance:none;width:52px;height:32px;border-radius:16px;background:var(--pink2);position:relative;flex-shrink:0;cursor:pointer;transition:background .2s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:13px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.15);transition:left .2s}
+.switch:checked{background:var(--red)}.switch:checked::after{left:23px}
+.stats3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.stats3 div{display:flex;flex-direction:column;gap:4px;padding:14px;border-radius:20px;background:var(--card);box-shadow:var(--sh)}
+.stats3 b{font-size:24px;font-weight:900;line-height:1.2;font-variant-numeric:tabular-nums}.stats3 span{font-size:12px;line-height:1.35;color:var(--mute)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.week div{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--mute)}
+.week .d{width:36px;height:36px;border-radius:18px;border:2px dashed light-dark(#EFCFD6,#4A3540);display:flex;align-items:center;justify-content:center}
+.week .d.ok{border:0;background:var(--red);color:#fff}.week .d.now{border:2px solid var(--red)}
+.stamps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;justify-items:center}
+.stamps div{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:900;color:var(--mute)}
+.st{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:"Yuji Syuku",serif;font-size:20px;border:2px dashed light-dark(#E7C3CB,#5A4450);color:light-dark(#B89AA2,#8A7480);position:relative;overflow:hidden}
+.st.got{border:0;background:var(--red);color:#fff;box-shadow:inset 0 0 0 3px var(--red),inset 0 0 0 5px rgba(255,255,255,.55)}
+.st i{position:absolute;left:0;right:0;bottom:0;background:var(--pink2);z-index:-1}
+.toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:18px;z-index:40;display:none;font-weight:700;max-width:90vw}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+@media(prefers-reduced-motion:no-preference){.face{animation:popA .4s cubic-bezier(.3,1.5,.5,1) both}}
+@media(max-width:360px){.grades button{font-size:13px}.stats3 b{font-size:20px}}
+</style>
+</head>
+<body>
+<p id="sync"></p>
+<main id="main"><p class="mute">Momo lädt deine Lerninhalte …</p></main>
+<nav class="tabbar" aria-label="Hauptnavigation">
+ <a href="#heute" class="tab"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5c3 1.2 15 1.2 18 0"/><path d="M5 9.5h14"/><path d="M7 6.2V21"/><path d="M17 6.2V21"/><path d="M12 6.6v2.9"/></svg></span><span>Start</span></a>
+ <a href="#kurs" class="tab"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1z"/><path d="M12 6.5V20"/></svg></span><span>Lernen</span></a>
+ <a href="#schreiben" class="tab"><span><span class="yuji" aria-hidden="true" style="font-size:19px;line-height:1">あ</span></span><span>Schreiben</span></a>
+ <a href="#karten" class="tab"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2.5"/><path d="M4.5 7v11.5A2.5 2.5 0 0 0 7 21h8"/></svg></span><span>Karten</span></a>
+ <a href="#fortschritt" class="tab"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span><span>Profil</span></a>
+</nav>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Lernsitzung">
+ <div class="shead"><button class="x" id="sclose" aria-label="Sitzung beenden"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div class="bar" aria-hidden="true"><i id="sprog" style="width:0"></i></div><span id="scount"></span></div>
+ <div class="sbody" id="sbody"></div>
+</div>
+<div class="modal" id="modal"><div class="mbox" id="mbox" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<template id="t-grundlagen">
+<div class="art">
+<a class="back-link" href="#kurs">‹ Zurück zu Lernen</a>
+<h1>Grundlagen <span class="yuji">基本</span></h1>
+<p class="mute">Das Wichtigste auf einen Blick. Lies einen Abschnitt pro Tag, bis du alles einmal gesehen hast, und komm später zum Nachschlagen zurück.</p>
+<div class="toc"><a href="#grundlagen" data-to="g-schrift">Schrift</a><a href="#grundlagen" data-to="g-satz">Satzbau</a><a href="#grundlagen" data-to="g-partikel">Partikeln</a><a href="#grundlagen" data-to="g-verb">Verben</a><a href="#grundlagen" data-to="g-hoef">Höflichkeit</a><a href="#grundlagen" data-to="g-aus">Aussprache</a><a href="#grundlagen" data-to="g-jlpt">JLPT</a><a href="#grundlagen" data-to="g-meth">Lernmethode</a><a href="#grundlagen" data-to="g-quellen">Quellen</a></div>
+
+<h2 id="g-schrift">Drei Schriften, die zusammenarbeiten</h2>
+<p>Japanisch wird mit drei Schriften gleichzeitig geschrieben, oft in einem einzigen Satz: <span class="jp">私はコーヒーを飲みます。</span> (Ich trinke Kaffee.)</p>
+<table><tr><th>Schrift</th><th>Zeichen</th><th>Wofür</th></tr>
+<tr><td>Hiragana <span class="jp">ひらがな</span></td><td class="n">46 + Varianten</td><td>Grammatik-Endungen, Partikeln, japanische Wörter ohne Kanji. Jedes Zeichen ist eine Silbe (More).</td></tr>
+<tr><td>Katakana <span class="jp">カタカナ</span></td><td class="n">46 + Varianten</td><td>Fremdwörter (<span class="jp">コーヒー</span>, <span class="jp">ドイツ</span>), Namen, Lautmalerei, Betonung.</td></tr>
+<tr><td>Kanji <span class="jp">漢字</span></td><td class="n">2.136 Jōyō</td><td>Bedeutungstragende Zeichen aus China für Wortstämme. Die meisten haben eine sino-japanische On-Lesung (in Katakana notiert) und eine japanische Kun-Lesung (in Hiragana).</td></tr></table>
+<p>Hiragana, die hinter einem Kanji stehen, heißen <b>Okurigana</b>: <span class="jp">食べる</span> = Kanji <span class="jp">食</span> + Endung <span class="jp">べる</span>. Kleine Lesehilfen über Kanji heißen <b>Furigana</b>. Romaji (lateinische Umschrift) ist nur eine Krücke für die ersten Tage. Lies so früh wie möglich direkt in Kana.</p>
+<p><b>Strichfolge</b> ist kein Selbstzweck. Mit der richtigen Reihenfolge (oben vor unten, links vor rechts, waagerecht vor senkrecht bei Kreuzungen, außen vor innen, Rahmen erst zum Schluss schließen) werden Zeichen sauber und du erkennst handgeschriebene Schrift.</p>
+
+<h2 id="g-satz">Satzbau: das Verb kommt zum Schluss</h2>
+<p>Japanisch ist eine <b>SOV-Sprache</b>: Subjekt – Objekt – Verb. Das Verb (oder <span class="jp">です</span>) steht immer am Ende. Was ein Wort im Satz tut, zeigen kleine <b>Partikeln</b> direkt dahinter, nicht die Position. Deshalb ist die Reihenfolge vor dem Verb recht frei.</p>
+<table><tr><th>Teil</th><th>Beispiel</th><th>Funktion</th></tr>
+<tr><td>Thema</td><td class="jp">私は</td><td>worüber gesprochen wird</td></tr>
+<tr><td>Zeit</td><td class="jp">明日</td><td>wann</td></tr>
+<tr><td>Ort + Ziel</td><td class="jp">駅で 友達と</td><td>wo, mit wem</td></tr>
+<tr><td>Objekt</td><td class="jp">映画を</td><td>was</td></tr>
+<tr><td>Verb</td><td class="jp">見ます。</td><td>immer am Ende</td></tr></table>
+<p>Weitere Grundregeln:</p>
+<ul>
+<li><b>Bestimmendes vor Bestimmtem:</b> Adjektive, <span class="jp">の</span>-Ausdrücke und ganze Nebensätze stehen <i>vor</i> dem Nomen: <span class="jp">昨日買った本</span> = „das Buch, das ich gestern gekauft habe“.</li>
+<li><b>Das Subjekt wird oft weggelassen,</b> wenn es aus dem Kontext klar ist. <span class="jp">行きます。</span> kann „ich gehe“, „wir gehen“ oder „er geht“ heißen.</li>
+<li><b>Keine Artikel, meist kein Plural:</b> <span class="jp">本</span> = Buch, das Buch, Bücher.</li>
+<li><b>Fragen</b> bekommen nur <span class="jp">か</span> am Ende. Die Wortstellung bleibt gleich.</li>
+<li><b>Zählwörter:</b> Zahlen brauchen ein Zählwort je nach Form des Dings (<span class="jp">三人</span> drei Personen, <span class="jp">三枚</span> drei Blätter).</li>
+</ul>
+
+<h2 id="g-partikel">Die wichtigsten Partikeln</h2>
+<table><tr><th>Partikel</th><th>Funktion</th><th>Beispiel</th></tr>
+<tr><td class="jp">は (wa)</td><td>Thema, Kontrast</td><td class="jp">私は学生です。</td></tr>
+<tr><td class="jp">が</td><td>Subjekt, neue Information; bei 好き, 分かる, ある/いる</td><td class="jp">猫がいます。</td></tr>
+<tr><td class="jp">を (o)</td><td>direktes Objekt</td><td class="jp">水を飲む。</td></tr>
+<tr><td class="jp">に</td><td>Ziel, Zeitpunkt, Ort von ある/いる, Empfänger</td><td class="jp">七時に起きる。</td></tr>
+<tr><td class="jp">へ (e)</td><td>Richtung</td><td class="jp">日本へ行く。</td></tr>
+<tr><td class="jp">で</td><td>Ort einer Handlung, Mittel</td><td class="jp">バスで行く。</td></tr>
+<tr><td class="jp">と</td><td>und (vollständig), mit, Zitat</td><td class="jp">友達と話す。</td></tr>
+<tr><td class="jp">の</td><td>Besitz, Verbindung zweier Nomen</td><td class="jp">私の本</td></tr>
+<tr><td class="jp">も</td><td>auch</td><td class="jp">私も行く。</td></tr>
+<tr><td class="jp">から / まで</td><td>von / bis</td><td class="jp">九時から五時まで</td></tr>
+<tr><td class="jp">や</td><td>und (Beispiele)</td><td class="jp">本やペン</td></tr>
+<tr><td class="jp">か / ね / よ</td><td>Satzende: Frage / „nicht wahr?“ / „weißt du“</td><td class="jp">いい天気ですね。</td></tr></table>
+
+<h2 id="g-verb">Verben und Adjektive</h2>
+<p>Verben werden nicht nach Person gebeugt (ich, du, er: immer gleich), aber nach Zeit, Verneinung und Höflichkeit. Es gibt drei Gruppen:</p>
+<table><tr><th>Gruppe</th><th>Erkennung</th><th>Beispiel → ます-Form</th></tr>
+<tr><td>1 (u-Verben, godan)</td><td>alle anderen</td><td class="jp">飲む → 飲みます</td></tr>
+<tr><td>2 (ru-Verben, ichidan)</td><td>enden auf -iru / -eru (meist)</td><td class="jp">食べる → 食べます</td></tr>
+<tr><td>3 (unregelmäßig)</td><td>nur zwei</td><td class="jp">する → します, 来る → 来ます</td></tr></table>
+<p>Adjektive gibt es in zwei Arten: <b>い-Adjektive</b> (<span class="jp">高い</span>) werden selbst gebeugt (<span class="jp">高くない, 高かった</span>), <b>な-Adjektive</b> (<span class="jp">静か</span>) verhalten sich wie Nomen und brauchen <span class="jp">な</span> vor einem Nomen.</p>
+<p>Die <b>て-Form</b> ist der wichtigste Baustein überhaupt: Bitten (<span class="jp">〜てください</span>), Verlauf (<span class="jp">〜ている</span>), Erlaubnis, Reihenfolge und vieles mehr bauen darauf auf. Im Kurs lernst du sie früh.</p>
+
+<h2 id="g-hoef">Höflichkeitsstufen</h2>
+<table><tr><th>Stufe</th><th>Wann</th><th>„Ich esse“</th></tr>
+<tr><td>Einfach (<span class="jp">普通体</span>)</td><td>Familie, Freunde, Tagebuch, Nebensätze</td><td class="jp">食べる</td></tr>
+<tr><td>Höflich (<span class="jp">丁寧語</span>)</td><td>Fremde, Kollegen, Alltag: dein Standard</td><td class="jp">食べます</td></tr>
+<tr><td>Respektvoll (<span class="jp">尊敬語</span>)</td><td>Handlungen von Kunden, Vorgesetzten</td><td class="jp">召し上がる</td></tr>
+<tr><td>Bescheiden (<span class="jp">謙譲語</span>)</td><td>eigene Handlungen gegenüber Höhergestellten</td><td class="jp">いただく</td></tr></table>
+<p>Fang mit der höflichen ます/です-Form an: damit bist du überall richtig. Die einfache Form lernst du parallel, weil viele Grammatikmuster auf ihr aufbauen. Keigo kommt ab N4/N3 dazu. Achtung: <span class="jp">さん</span> nie an den eigenen Namen hängen.</p>
+
+<h2 id="g-aus">Aussprache und Tonhöhenakzent</h2>
+<ul>
+<li><b>Fünf reine Vokale:</b> a, i, u, e, o, kurz und klar. Das u wird ohne Lippenrundung gesprochen.</li>
+<li><b>Moren-Takt:</b> Jede Kana-Silbe bekommt gleich viel Zeit, auch <span class="jp">ん</span> und das kleine <span class="jp">っ</span>. <span class="jp">にっぽん</span> hat 4 Takte: ni-p-po-n.</li>
+<li><b>Länge verändert die Bedeutung:</b> <span class="jp">おばさん</span> (Tante) und <span class="jp">おばあさん</span> (Großmutter), <span class="jp">きて</span> (komm) und <span class="jp">きって</span> (Briefmarke).</li>
+<li><b>Stimmlose Vokale:</b> i und u zwischen stimmlosen Konsonanten werden fast verschluckt: <span class="jp">です</span> klingt wie „dess“, <span class="jp">します</span> wie „shimass“.</li>
+<li><b>r</b> ist ein kurz angetippter Laut zwischen r, l und d. <b>ふ</b> wird mit beiden Lippen gehaucht, nicht mit Zähnen.</li>
+</ul>
+<p>Japanisch hat einen <b>Tonhöhenakzent</b> (hoch/tief) statt Betonung durch Lautstärke. Im Standard-Japanisch (Tokio) unterscheiden sich die erste und zweite More immer in der Höhe, und nach dem „Abfall“ bleibt es tief. Es gibt vier Muster:</p>
+<table><tr><th>Muster</th><th>Beispiel</th><th>Verlauf (+ Partikel)</th></tr>
+<tr><td>Heiban (flach)</td><td class="jp">端 はし (Rand)</td><td><span class="pitch"><span>は</span><span class="h">し</span><span class="h p">が</span></span> tief-hoch, Partikel bleibt hoch</td></tr>
+<tr><td>Atamadaka (Kopf hoch)</td><td class="jp">箸 はし (Stäbchen)</td><td><span class="pitch"><span class="h d">は</span><span>し</span><span class="p">が</span></span> hoch, dann tief</td></tr>
+<tr><td>Nakadaka (Mitte hoch)</td><td class="jp">卵 たまご (Ei)</td><td><span class="pitch"><span>た</span><span class="h d">ま</span><span>ご</span><span class="p">が</span></span> Abfall in der Mitte</td></tr>
+<tr><td>Odaka (Ende hoch)</td><td class="jp">橋 はし (Brücke)</td><td><span class="pitch"><span>は</span><span class="h d">し</span><span class="p">が</span></span> Abfall erst zur Partikel</td></tr></table>
+<p>Ein falscher Akzent macht dich selten unverständlich, aber er macht den Unterschied zwischen „verständlich“ und „natürlich“. Am meisten bringt <b>Shadowing</b>: Satz anhören, sofort nachsprechen und dabei Melodie und Takt kopieren. Das übst du jeden Tag im Schritt „Hören &amp; Sprechen“. Tipp: Nimm dich mit dem Handy auf und vergleiche.</p>
+
+<h2 id="g-jlpt">Die JLPT-Stufen</h2>
+<p>Der Japanese-Language Proficiency Test hat fünf Stufen, von N5 (Einstieg) bis N1 (fast muttersprachliches Lesen). Er prüft nur Lesen und Hören, nicht Sprechen und Schreiben. Deshalb trainiert diese App beides zusätzlich. Seit 2010 gibt es keine offiziellen Wort- und Kanjilisten mehr. Die Zahlen unten sind übliche Richtwerte.</p>
+<div class="scroll"><table><tr><th>Stufe</th><th>Kanji</th><th>Wörter</th><th>Lernstunden*</th><th>Du kannst …</th></tr>
+<tr><td>N5</td><td class="n">≈ 100</td><td class="n">≈ 800</td><td class="n">≈ 200</td><td>einfache Sätze in Kana und Grund-Kanji lesen</td></tr>
+<tr><td>N4</td><td class="n">≈ 300</td><td class="n">≈ 1.500</td><td class="n">≈ 400</td><td>Alltagsgespräche langsam verstehen</td></tr>
+<tr><td>N3</td><td class="n">≈ 650</td><td class="n">≈ 3.700</td><td class="n">≈ 700</td><td>Alltagstexte und normales Gespräch weitgehend verstehen</td></tr>
+<tr><td>N2</td><td class="n">≈ 1.000</td><td class="n">≈ 6.000</td><td class="n">≈ 1.000</td><td>Zeitungen, Nachrichten, Arbeit im Büro</td></tr>
+<tr><td>N1</td><td class="n">≈ 2.000</td><td class="n">≈ 10.000</td><td class="n">2.000+</td><td>komplexe Texte, Fachgespräche</td></tr></table></div>
+<p class="small mute">* für Lernende ohne Vorkenntnisse in chinesischen Schriftzeichen, ohne Kurs- und Prüfungsvorbereitung gerechnet; Werte nach Coto Academy und Lehrbuchangaben. Die Prüfung findet in vielen Ländern im Juli und Dezember statt.</p>
+
+<h2 id="g-meth">So lernst du mit dieser App</h2>
+<ol>
+<li><b>Jeden Tag, lieber kurz als selten.</b> 20–30 Minuten täglich schlagen drei Stunden am Wochenende. Der rote Stempel zeigt dir deine Serie.</li>
+<li><b>Erst die Wiederholungen, dann Neues.</b> Die App plant mit FSRS (dem Verfahren, das auch Anki nutzt). Jede Karte kommt kurz bevor du sie vergessen würdest, Ziel ist 90 % Erinnerung. Sei ehrlich beim Bewerten: „Nochmal“ ist keine Niederlage, sondern genau der Lernmoment.</li>
+<li><b>Kana in ein bis zwei Wochen.</b> Hiragana zuerst, dann Katakana. Danach beginnen Kanji, Wörter und Grammatik gemischt.</li>
+<li><b>Kanji mit Wörtern lernen.</b> Ein Kanji ergibt erst mit einem Wort Sinn. Die App zeigt zu jedem Kanji Wörter, die du kennst oder bald lernst.</li>
+<li><b>Grammatik in Sätzen.</b> Jede Lektion hat Beispielsätze. In der Wiederholung füllst du die Lücke selbst.</li>
+<li><b>Schreiben mit der Hand.</b> Täglich ein paar Zeichen nachzeichnen verankert sie im Gedächtnis.</li>
+<li><b>Laut sprechen.</b> Jeden Tag fünf Sätze hören und nachsprechen (Shadowing).</li>
+<li><b>Ab N4: viel lesen und hören.</b> Graded Readers (z. B. die kostenlosen Bücher von Tadoku), einfache Podcasts und Serien mit japanischen Untertiteln. Was du in der App lernst, begegnet dir dort wieder.</li>
+</ol>
+
+<h2 id="g-quellen">Quellen und Lizenzen</h2>
+<ul class="small">
+<li><b>Kanji-Daten</b> (Lesungen, Strichzahl, frühere JLPT-Stufen): KANJIDIC2 der <a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project">Electronic Dictionary Research and Development Group</a>, Lizenz <a href="https://www.edrdg.org/edrdg/licence.html">CC BY-SA 4.0</a>, bezogen über <a href="https://github.com/scriptin/jmdict-simplified">jmdict-simplified</a>. Die deutschen Kanji-Bedeutungen für alle Stufen sind selbst übersetzt.</li>
+<li><b>Ergänzungswortschatz</b> (≈7.650 Wörter, deutsche Bedeutungen): <a href="https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project">JMdict</a> der EDRDG, Lizenz <a href="https://www.edrdg.org/edrdg/licence.html">CC BY-SA 4.0</a>, bezogen über jmdict-simplified. Auswahl nach Kanji-Stufe und Häufigkeit, daher nur eine Annäherung an die JLPT-Listen.</li>
+<li><b>Strichfolge:</b> <a href="https://kanjivg.tagaini.net">KanjiVG</a>, © Ulrich Apel, Lizenz <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</li>
+<li><b>Wiederholungsverfahren:</b> FSRS-5 von <a href="https://github.com/open-spaced-repetition">open-spaced-repetition</a> (Standardparameter).</li>
+<li><b>Stufeneinteilung:</b> Die alten JLPT-Stufen aus KANJIDIC2 (4 → N5, 3 → N4, 2 → nach Häufigkeit geteilt in N3 und N2, 1 → N1). Inoffiziell, da es seit 2010 keine offiziellen Listen gibt.</li>
+<li><b>Kernwortschatz (≈1.700 Wörter), alle 179 Grammatik-Lektionen, Beispielsätze und Erklärungen:</b> für diese App selbst verfasst.</li>
+<li><b>Schriften:</b> Klee One und Zen Kaku Gothic New über Google Fonts (SIL Open Font License).</li>
+<li><b>Aussprache:</b> die japanische Stimme deines Geräts (Sprachausgabe des Browsers).</li>
+</ul>
+</div>
+</template>
+<script src="app.js"></script>
+</body>
+</html>
