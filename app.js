@@ -116,7 +116,7 @@ const L=()=>S.log[today()]||{};
 
 /* ---------- Erinnerungen (Push über Supabase) ---------- */
 const PUSH={url:'https://klexxrnvaglqywzblyna.supabase.co',key:'sb_publishable_BtJWWYyWVOsswrgyqX0J0w_pj771FJy',vapid:'BKq6fYjHzJkj6mnH2R9wQWl4PLstvCBBMcrh28aDII5csw1pbqY7dZaSNGofQtFm2EklUf2UTBEJa1qr13R3drE'};
-const pushRpc=(n,a,keep)=>fetch(PUSH.url+'/rest/v1/rpc/'+n,{method:'POST',keepalive:!!keep,headers:{apikey:PUSH.key,'Content-Type':'application/json'},body:JSON.stringify(a)}).then(r=>{if(!r.ok)throw new Error('Server antwortet nicht ('+r.status+')')});
+const pushRpc=(n,a,keep)=>fetch(PUSH.url+'/rest/v1/rpc/'+n,{method:'POST',keepalive:!!keep,headers:{apikey:PUSH.key,'Content-Type':'application/json'},body:JSON.stringify(a)}).then(async r=>{if(!r.ok){let m='';try{const j=await r.json();m=j.message||j.msg||j.error||''}catch(e){}throw new Error('Server '+r.status+(m?': '+m:''))}},e=>{if(e&&e.message&&e.message.startsWith('Server'))throw e;throw new Error('Server nicht erreichbar')});
 const b64u=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
 const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
