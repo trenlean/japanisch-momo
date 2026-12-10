@@ -1,0 +1,53 @@
+# Erzeugt die Momo-Stimme: alle Wörter und Sätze als MP3 mit VOICEVOX (audio/).
+# Vorhandene Dateien werden übersprungen, ein neuer Lauf ergänzt nur, was fehlt.
+name: Audio erzeugen
+on:
+  workflow_dispatch:
+  push:
+    paths: ['data/**', 'tools/voicevox_audio.py', '.github/workflows/audio.yml']
+concurrency:
+  group: audio-${{ github.ref }}
+  cancel-in-progress: false
+permissions: { contents: write }
+jobs:
+  vertonen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5, 6, 7] } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg installieren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null && ffmpeg -version | head -1
+      - name: VOICEVOX starten
+        run: |
+          docker run -d --name vv -p 50021:50021 voicevox/voicevox_engine:cpu-latest
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:50021/version && break; sleep 2; done
+          curl -sf http://127.0.0.1:50021/version
+      - name: Vertonen
+        run: python3 tools/voicevox_audio.py --shard ${{ matrix.shard }} --of 8 --out neu
+      - name: Nur neue Dateien hochladen
+        run: mkdir -p neu && touch neu/.keep
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio-${{ matrix.shard }}
+          path: neu
+          retention-days: 3
+          include-hidden-files: true
+  einchecken:
+    needs: vertonen
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: neu, pattern: audio-*, merge-multiple: true }
+      - name: Ins Repo legen
+        run: |
+          mkdir -p audio && cp -rn neu/*/ audio/ 2>/dev/null || true
+          rm -f audio/.keep
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add audio
+          if git diff --cached --quiet; then echo "Nichts Neues"; exit 0; fi
+          git commit -m "Momo-Stimme: $(git diff --cached --name-only | wc -l) Audiodateien (VOICEVOX)"
+          for i in 1 2 3; do git pull --rebase -q && git push && exit 0; sleep 5; done; exit 1
