@@ -16,6 +16,8 @@ jobs:
     strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5, 6, 7] } }
     steps:
       - uses: actions/checkout@v4
+      - name: ffmpeg installieren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null && ffmpeg -version | head -1
       - name: VOICEVOX starten
         run: |
           docker run -d --name vv -p 50021:50021 voicevox/voicevox_engine:cpu-latest

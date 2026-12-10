@@ -96,6 +96,8 @@ def main():
     if a.limit: todo = todo[:a.limit]
     print(f"{len(items)} Texte in diesem Teil, {len(todo)} fehlen noch", flush=True)
     if not todo: return
+    import shutil
+    if not shutil.which("ffmpeg"): sys.exit("ffmpeg fehlt")
     sid, sname = pick_speaker(a.engine); print("Sprecher:", sname, sid, flush=True)
     t0, used_src, fails = time.time(), 0, 0
     tmp = tempfile.mkdtemp()
@@ -116,6 +118,7 @@ def main():
             fails += 1; print("FEHLER", repr(say), e, file=sys.stderr, flush=True)
         if n % 200 == 0: print(f"{n}/{len(todo)} in {time.time()-t0:.0f}s (Kanji-Betonung: {used_src})", flush=True)
     print(f"fertig: {len(todo)-fails} Dateien, {fails} Fehler, {time.time()-t0:.0f}s", flush=True)
+    if fails > max(10, len(todo) // 50): sys.exit("zu viele Fehler")
 
 def path_for(out, say):
     h = fnv(say); return os.path.join(out, h[:2], h + ".mp3")
