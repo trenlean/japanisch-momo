@@ -66,14 +66,14 @@ async function strokesFor(ch){
 
 /* ---------- Zustand & Speicher ---------- */
 const LS='nihongo-tagebuch-v1';
-const fresh=()=>({set:{perDay:15,level:'auto',rev:false,auto:true},srs:{},log:{},cu:{}});
+const fresh=()=>({set:{perDay:15,level:'auto',rev:false,auto:true},srs:{},log:{},cu:{},tests:{}});
 let S=fresh();
 try{const j=localStorage.getItem(LS);if(j)S=Object.assign(fresh(),JSON.parse(j))}catch(e){}
 const chunkOf=id=>{if(id.startsWith('meta'))return 'meta';const it=ITEMS.get(id.startsWith('r:')?id.slice(2):id);return it?(it.l==='kana'?'kana':'n'+it.l):'misc'};
 const CHUNKS=['meta','kana','n5','n4','n3','n2','n1','misc'];
 let dirty=new Set(),db=null,uid=null,saveT=null,writing=Promise.resolve();
 function touch(ch){S.cu[ch]=Date.now();if(ch==='meta'&&typeof reportState==='function')reportState();dirty.add(ch);try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}clearTimeout(saveT);saveT=setTimeout(flush,1500)}
-function chunkData(ch){if(ch==='meta')return {set:S.set,log:S.log};const o={};for(const k in S.srs)if(chunkOf(k)===ch)o[k]=S.srs[k];return o}
+function chunkData(ch){if(ch==='meta')return {set:S.set,log:S.log,tests:S.tests||{}};const o={};for(const k in S.srs)if(chunkOf(k)===ch)o[k]=S.srs[k];return o}
 function flush(){
   if(!db||!uid||!dirty.size)return;
   const list=[...dirty];dirty.clear();
@@ -100,7 +100,7 @@ async function connectDb(){
       const d=snap.data();
       if((d.upd||0)>(S.cu[ch]||0)){
         const o=JSON.parse(d.j);
-        if(ch==='meta'){S.set=Object.assign(fresh().set,o.set);S.log=o.log||{}}
+        if(ch==='meta'){S.set=Object.assign(fresh().set,o.set);S.log=o.log||{};S.tests=o.tests||S.tests||{}}
         else{for(const k in S.srs)if(chunkOf(k)===ch)delete S.srs[k];Object.assign(S.srs,o)}
         S.cu[ch]=d.upd;changed=true;
       }else if((S.cu[ch]||0)>(d.upd||0))dirty.add(ch);
@@ -157,13 +157,15 @@ const isLearned=id=>!!S.srs[id];
 const isSolid=id=>S.srs[id]&&S.srs[id][0]>=21;
 function dueList(){const end=dayStart()+DAY;return Object.keys(S.srs).filter(id=>S.srs[id][2]<end&&(ITEMS.has(id)||(id.startsWith('r:')&&ITEMS.has(id.slice(2))))).sort((a,b)=>S.srs[a][2]-S.srs[b][2])}
 function currentLevel(){
-  if(S.set.level!=='auto')return S.set.level==='kana'?'kana':+S.set.level;
-  for(const l of LEVELS)if(ORDER[l].some(id=>!isLearned(id)))return l;
+  const g=gateLevel();
+  if(S.set.level!=='auto'){const l=S.set.level==='kana'?'kana':+S.set.level;return g!=null&&LEVELS.indexOf(l)>LEVELS.indexOf(g)?g:l}
+  for(const l of LEVELS)if(ORDER[l].some(id=>!isLearned(id))||!passed(l))return l;
   return 1;
 }
 function nextNew(n){
   const out=[];let l=currentLevel();const start=LEVELS.indexOf(l);
-  for(let i=start;i<LEVELS.length&&out.length<n;i++)for(const id of ORDER[LEVELS[i]]){if(!isLearned(id)){out.push(id);if(out.length>=n)break}}
+  for(let i=start;i<LEVELS.length&&out.length<n;i++){for(const id of ORDER[LEVELS[i]]){if(!isLearned(id)){out.push(id);if(out.length>=n)break}}
+    if(!passed(LEVELS[i]))break}/* nächste Stufe erst nach bestandenem Abschlusstest */
   return out;
 }
 const newLeft=()=>Math.max(0,S.set.perDay+(L().bonus||0)-(L().n||0));
@@ -277,7 +279,7 @@ function startSession(mode){
   if(mode==='all'||mode==='write'){writeChars().forEach(ch=>Q.push({k:'write',ch}))}
   if(mode==='all'||mode==='speak'){speakSents().forEach(s=>Q.push({k:'speak',s}))}
   Q.push({k:'done'});
-  if(Q.length===1&&mode!=='all'){toast(mode==='rev'?'Heute ist nichts mehr fällig.':'Für heute ist nichts mehr offen.');sess=null;return}
+  if(Q.length===1&&mode!=='all'){const tw=testWaiting();toast(mode==='rev'?'Heute ist nichts mehr fällig.':tw?`Bestehe zuerst den Abschlusstest ${LNAME(tw)}.`:'Für heute ist nichts mehr offen.');sess=null;return}
   openSheet();show();
 }
 function writeChars(){
@@ -293,7 +295,7 @@ function speakSents(){
   if(pool.length<5)lv.forEach(v=>pool.push([v.w,v.r,v.m]));
   return shuffle(pool).slice(0,5);
 }
-function prog(){const tot=Q.length-1;$('#sprog').style.width=(tot?Math.min(100,qi/tot*100):100)+'%';$('#scount').textContent=Q[qi]&&Q[qi].k!=='done'?`${qi+1} / ${tot}`:''}
+function prog(){const tot=Q.length-1;$('#sprog').style.width=(tot?Math.min(100,qi/tot*100):100)+'%';$('#scount').textContent=Q[qi]&&Q[qi].k!=='done'&&Q[qi].k!=='tdone'?`${qi+1} / ${tot}`:''}
 function next(){qi++;show()}
 function show(){
   prog();const q=Q[qi],b=$('#sbody');b.scrollTop=0;window.scrollTo(0,0);
@@ -303,6 +305,8 @@ function show(){
   if(q.k==='write'){b.innerHTML=`<div class="qkind">Schreiben</div><h2 style="margin:0">Schreib <span class="jp">${esc(q.ch)}</span> drei Mal nach</h2><p class="mute" style="margin:0">Schau dir zuerst die Strichfolge an, dann schreib im rechten Kästchen. Mit „Vorlage an/aus“ versteckst du die Hilfslinien.</p>${writingBlock(q.ch)}<button class="btn pri" id="go">Fertig, weiter</button>`;$('#go').onclick=()=>{logDay('w');next()};return}
   if(q.k==='speak')return speakCard(q);
   if(q.k==='done')return doneCard();
+  if(q.k==='test')return testCard(q);
+  if(q.k==='tdone')return testDone();
 }
 const kindName=it=>({kana:it&&it.x.s==='h'?'Hiragana':'Katakana',kanji:'Kanji',vocab:'Vokabel',gram:'Grammatik'})[it.t];
 function quiz(q){
@@ -374,6 +378,7 @@ document.addEventListener('keydown',e=>{
   if(!$('#sheet').classList.contains('open')||e.target.tagName==='INPUT')return;
   if(e.key===' '&&$('#rv')){e.preventDefault();$('#rv').click()}
   else if(/^[1-4]$/.test(e.key)&&$('#act [data-g]')){$(`#act [data-g="${e.key}"]`).click()}
+  else if(/^[1-4]$/.test(e.key)&&$('#sbody [data-o]')){const o=$(`#sbody [data-o="${+e.key-1}"]`);if(o)o.click()}
   else if(e.key==='Escape')closeSheet();
 });
 
@@ -402,6 +407,7 @@ function momoLines(){
   const greet=h<11?['おはよう！','Guten Morgen!']:h<18?['こんにちは！','Hallo!']:['こんばんは！','Guten Abend!'];
   const lines=[];
   if(!Object.keys(S.srs).length)lines.push([greet[0],'Ich bin Momo. Lass uns mit Hiragana anfangen, Schritt für Schritt.']);
+  else if(testWaiting()&&!due)lines.push(['がんばって！',`Dein Abschlusstest ${LNAME(testWaiting())} wartet. Schaffst du mindestens ${PASS}?`]);
   else if(due||nl)lines.push([greet[0],`${greet[1]} Heute warten ${due} Wiederholungen und ${nl} neue Inhalte.`]);
   else lines.push(['おつかれさま！','Für heute ist alles geschafft. Morgen geht’s weiter!']);
   if(st>1)lines.push(['すごい！',`${st} Tage am Stück gelernt. Weiter so!`]);
@@ -411,11 +417,12 @@ function momoLines(){
   return lines;
 }
 function vHeute(){
-  const due=dueList().length,nl=Math.min(newLeft(),nextNew(newLeft()).length),l=L(),st=streak(),lvl=currentLevel();
+  const due=dueList().length,nl=Math.min(newLeft(),nextNew(newLeft()).length),l=L(),st=streak(),lvl=currentLevel(),tw=testWaiting();
   const nx=nextNew(1)[0];const nxi=nx&&ITEMS.get(nx);
   const ch=nxi?(nxi.t==='kana'?nxi.x.c:nxi.t==='kanji'?nxi.x.k:nxi.t==='vocab'?([...nxi.x.w].find(c=>/[\u4e00-\u9fff]/.test(c))||nxi.x.w[0]):'文'):'完';
   const steps=[
     ['復','Wiederholen',due?`${due} Karten sind heute fällig`:'Alles wiederholt',!due,'rev'],
+    tw&&!nl?['試','Abschlusstest',`${LNAME(tw)} abschließen, mindestens ${PASS}`,false,'test']:
     ['新','Neu lernen',nl?`${nl} neue Inhalte aus ${LNAME(lvl)}`:(l.n?`${l.n} neue Inhalte gelernt`:'Tageslimit erreicht'),!nl,'new'],
     ['書','Schreiben','Drei Zeichen mit Strichfolge',(l.w||0)>=3,'write'],
     ['話','Hören & Sprechen','Fünf Sätze nachsprechen',(l.sp||0)>=5,'speak']];
@@ -437,12 +444,14 @@ function vHeute(){
     <p style="margin:0;display:flex;flex-direction:column"><b style="font-size:24px;font-weight:900;line-height:1.1">${doneN}</b><span class="small mute">von 4 Schritten</span></p></div><p class="small mute" style="margin:0">${allDone?'Stempel für heute verdient!':`Noch ${4-doneN} ${4-doneN===1?'Schritt':'Schritte'} für heute`}</p></article>
    <article><h2>Wort des Tages</h2><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="jp" lang="ja" style="font-size:${wod.w.length>2?30:44}px;line-height:1;color:var(--red)">${esc(wod.w)}</span>${spkBtn(wod.r,'Aussprache abspielen')}</div>
     <p style="margin:0;display:flex;flex-direction:column;gap:2px"><span lang="ja" style="font-size:15px;font-weight:900">${esc(wod.r)}</span><span class="small mute">${esc(wod.m)}</span></p></article></div>
+  ${tw?testBanner(tw):''}
   <h2>Deine Schritte heute</h2>
   <ol class="steps">${steps.map((s,i)=>`<li class="${s[3]?'done':''}"><span class="ic" aria-hidden="true">${s[0]}</span><span><b>${i+1}. ${s[1]}</b><small>${s[2]}</small></span><button class="btn sm tap" data-start="${s[4]}">${s[3]?'Extra':'Start'}</button></li>`).join('')}</ol>
   <div class="card"><b>Tipp von Momo</b><p class="small" style="margin:4px 0 0;color:var(--body)">${esc(TIPS[(new Date().getDate())%TIPS.length])}</p></div>`;
   $('#momo').onclick=()=>{momoTaps++;const y=window.scrollY;vHeute();window.scrollTo(0,y)};
   $('#startAll').onclick=()=>startSession(allDone?'speak':'all');
-  main.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>{const m=b.dataset.start;if(m==='new'&&!newLeft())extraNew();else startSession(m)});
+  main.querySelectorAll('[data-start]').forEach(b=>b.onclick=()=>{const m=b.dataset.start;if(m==='test')startTest(tw);else if(m==='new'&&!newLeft())extraNew();else startSession(m)});
+  main.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>startTest(b.dataset.test==='kana'?'kana':+b.dataset.test));
 }
 function extraNew(){logDay('bonus',5);toast('5 zusätzliche neue Inhalte freigeschaltet');startSession('new')}
 const TIPS=['Sag bei jeder Karte die Antwort laut, bevor du sie aufdeckst. Das trainiert Sprechen und Gedächtnis zugleich.','Drück lieber einmal zu oft „Nochmal“ als zu selten. Ehrliches Bewerten macht die Wiederholungen kürzer.','Lerne lieber jeden Tag 15 Minuten als einmal pro Woche zwei Stunden.','Die Partikel は wird „wa“ gesprochen, を „o“ und へ „e“.','Japanische Verben stehen immer am Satzende. Warte beim Hören bis zum Schluss!','Lange Vokale zählen doppelt: おばさん (Tante) und おばあさん (Großmutter).','Schreib neue Kanji mit dem Finger auf den Tisch, wenn du gerade kein Papier hast.','Beschrifte Dinge in deiner Wohnung mit Haftzetteln auf Japanisch.','Schau eine Serie mit japanischem Ton und japanischen Untertiteln. Schon fünf Minuten am Tag helfen.','Wenn du einen Tag verpasst, mach am nächsten Tag nur die Wiederholungen und keine neuen Inhalte.'];
@@ -478,14 +487,14 @@ function startLesson(ids){
   Q.push({k:'done'});openSheet();show();
 }
 function pathHtml(l){
-  const units=pathFor(l);const ldone=x=>x.ids.every(isLearned);
-  let cur=units.findIndex(u=>!u.lessons.every(ldone));
+  const units=pathFor(l);const ldone=x=>x.ids.every(isLearned);const gate=!unlocked(l),gl=gateLevel();
+  let cur=gate?-2:units.findIndex(u=>!u.lessons.every(ldone));
   const stamped=units.filter(u=>u.lessons.every(ldone)).length;
   if(!(l in pathOpen))pathOpen[l]=cur;
   const LOCK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
   const CHECK='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const html=units.map((u,i)=>{
-    const nd=u.lessons.filter(ldone).length,done=nd===u.lessons.length,isCur=i===cur,locked=cur>=0&&i>cur,open=pathOpen[l]===i;
+    const nd=u.lessons.filter(ldone).length,done=nd===u.lessons.length,isCur=i===cur,locked=gate?!done:cur>=0&&i>cur,open=pathOpen[l]===i;
     const learnedIn=u.lessons.reduce((a,x)=>a+x.ids.filter(isLearned).length,0),tot=u.lessons.reduce((a,x)=>a+x.ids.length,0);
     const off=132-132*(learnedIn/tot);
     const icon=done?`<span class="st stamp" lang="ja" style="transform:rotate(${(i%3-1)*7}deg)">${esc(u.k)}</span>`:
@@ -493,7 +502,7 @@ function pathHtml(l){
       `<span class="lk" lang="ja">${esc(u.k)}</span><span class="lock">${LOCK}</span>`;
     let body='';
     if(open){
-      if(locked)body=`<p class="unote">Öffnet sich, sobald du „${esc(units[i-1].t)}“ abgeschlossen hast.</p>`;
+      if(locked)body=`<p class="unote">${gate?`Öffnet sich, sobald du den Abschlusstest ${LNAME(gl)} bestanden hast.`:`Öffnet sich, sobald du „${esc(units[i-1].t)}“ abgeschlossen hast.`}</p>`;
       else{
         const key=l+':'+i;let sel=pathSel[key];if(sel==null){sel=u.lessons.findIndex(x=>!ldone(x));if(sel<0)sel=0}
         const firstOpen=u.lessons.findIndex(x=>!ldone(x));
@@ -505,7 +514,114 @@ function pathHtml(l){
       }
     }
     return `<article class="unit${isCur?' cur':''}${open?' open':''}"><button class="uh tap" data-u="${i}" aria-expanded="${open}"><span class="uic" aria-hidden="true">${icon}</span><span class="ut"><b>${esc(u.t)}${u.jp?` <span lang="ja" style="font-weight:500">${esc(u.jp)}</span>`:''}</b><span>${locked?'Gesperrt':nd+' von '+u.lessons.length+' Lektionen'}</span></span><svg class="chev" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--mute)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>${body?`<div class="ubody">${body}</div>`:''}</article>`}).join('');
-  return `<p class="small mute" style="margin:0">${stamped} von ${units.length} ${l==='kana'?'Kapiteln':'Einheiten'} gestempelt</p><div class="path">${html}</div>`;
+  return (gate?`<div class="tlock">${LOCK}<span>${LNAME(l)} ist noch gesperrt. Bestehe zuerst den Abschlusstest ${LNAME(gl)} mit mindestens ${PASS}.</span></div>`:'')+
+    `<p class="small mute" style="margin:0">${stamped} von ${units.length} ${l==='kana'?'Kapiteln':'Einheiten'} gestempelt</p><div class="path">${html}</div>${testItem(l)}`;
+}
+/* ---------- Abschlusstests ---------- */
+const GRADES=[['A+',97],['A',92],['B+',86],['B',80],['C',70],['D',60],['E',50],['F',35],['F-',0]];
+const PASS='B',PASS_PCT=80;
+const gradeOf=p=>GRADES.find(g=>p>=g[1])[0];
+const passed=l=>!!(S.tests&&S.tests[l]&&S.tests[l].ok);
+const unlocked=l=>LEVELS.slice(0,LEVELS.indexOf(l)).every(passed);
+const gateLevel=()=>{const g=LEVELS.find(l=>!passed(l));return g===undefined?null:g};
+const levelDone=l=>ORDER[l].every(isLearned);
+const testWaiting=()=>{const g=gateLevel();return g!=null&&levelDone(g)?g:null};
+const nextLevel=l=>LEVELS[LEVELS.indexOf(l)+1];
+const shortM=m=>String(m).split(';').slice(0,2).join(';');
+function choices(right,pool,f,n=4){
+  const s=new Set([right]);let t=0;
+  while(s.size<n&&t++<300&&pool.length){const v=f(pool[Math.floor(Math.random()*pool.length)]);if(v&&!s.has(v))s.add(v)}
+  return shuffle([...s]);
+}
+function buildTest(l){
+  const pick=(a,n)=>shuffle(a.slice()).slice(0,n);const qs=[];
+  if(l==='kana'){
+    for(const sc of ['h','k']){const pool=KANA.filter(k=>k.s===sc),nm=sc==='h'?'Hiragana':'Katakana';
+      pick(pool,15).forEach((x,i)=>{
+        if(i%2===0)qs.push({k:'test',type:'type',id:x.id,label:nm+' · Wie liest man das?',prompt:`<div class="big">${esc(x.c)}</div>`,ans:[x.r,...x.alt],sol:`${x.c} = ${x.r}`});
+        else{const o=choices(x.c,pool,y=>y.r!==x.r&&!x.alt.includes(y.r)?y.c:null);
+          qs.push({k:'test',type:'mc',id:x.id,label:nm+' · Welches Zeichen ist das?',prompt:`<div class="mid">„${esc(x.r)}“</div>`,opts:o,jp:true,ans:x.c,sol:`${x.r} = ${x.c}`})}
+      })}
+    return shuffle(qs);
+  }
+  const K=KANJI.filter(k=>k.n===l),V=VOCAB.filter(v=>v.n===l),V0=V.filter(v=>!v.s),V1=V.filter(v=>v.s),G=GRAM.filter(g=>g.n===l);
+  const KP=K.length>=8?K:KANJI;
+  pick(K,8).forEach(x=>qs.push({k:'test',type:'mc',id:'j:'+x.k,label:'Kanji · Was bedeutet das?',prompt:`<div class="big">${esc(x.k)}</div>`,opts:choices(x.m,KP,y=>y.m),ans:x.m,sol:`${x.k} = ${x.m}`}));
+  const nCore=Math.min(V0.length,V1.length?17:24),vs=shuffle([...pick(V0,nCore),...pick(V1,24-nCore)]);
+  vs.forEach((x,i)=>{
+    const same=V.filter(y=>y.p===x.p),pool=same.length>=12?same:V,m=shortM(x.m);
+    const hasK=/[一-鿿]/.test(x.w)&&x.w!==x.r;
+    if(i<6&&hasK){const rp=V.filter(y=>Math.abs(y.r.length-x.r.length)<=1);
+      qs.push({k:'test',type:'mc',id:x.id,label:'Vokabel · Wie liest man das?',prompt:`<div class="mid jp">${esc(x.w)}</div>`,opts:choices(x.r,rp.length>=8?rp:V,y=>y.r),jp:true,ans:x.r,sol:`${x.w} = ${x.r} (${m})`})}
+    else if(i<16)qs.push({k:'test',type:'mc',id:x.id,label:'Vokabel · Was bedeutet das?',prompt:`<div class="mid jp">${esc(x.w)}</div>${x.w!==x.r?`<div class="jp mute" style="font-size:18px">${esc(x.r)}</div>`:''}`,opts:choices(m,pool,y=>shortM(y.m)),ans:m,sol:`${x.w} = ${m}`});
+    else qs.push({k:'test',type:'mc',id:x.id,label:'Vokabel · Wie heißt das auf Japanisch?',prompt:`<div class="mid" style="font-size:28px">${esc(m)}</div>`,opts:choices(x.w,pool,y=>shortM(y.m)!==m?y.w:null),jp:true,ans:x.w,sol:`${m} = ${x.w}${x.w!==x.r?' ('+x.r+')':''}`});
+  });
+  const gaps=[];GRAM.filter(g=>Math.abs(g.n-l)<=1).forEach(g=>g.ex.forEach(e=>{const m=e[0].match(/\[(.+?)\]/);if(m)gaps.push(m[1])}));
+  pick(G,8).forEach(x=>{const e=x.ex[Math.floor(Math.random()*x.ex.length)],m=e[0].match(/\[(.+?)\]/);if(!m)return;
+    const sent=esc(e[0].replace(m[0],'\u0000')).replace(/\[(.+?)\]/g,'$1').replace('\u0000',`<span class="gap" aria-label="Lücke">${'　'.repeat(Math.max(1,Math.min(4,m[1].length)))}</span>`);
+    qs.push({k:'test',type:'mc',id:x.id,label:'Grammatik · Was gehört in die Lücke?',prompt:`<div style="font-size:18px;margin-bottom:10px">${esc(e[2])}</div><div class="sent">${sent}</div>`,opts:choices(m[1],gaps,y=>y),jp:true,ans:m[1],sol:`${plain(e[0])} (${e[2]})`})});
+  return shuffle(qs);
+}
+function startTest(l){
+  if(l==null)return;
+  if(!unlocked(l)){toast(`Bestehe zuerst den Abschlusstest ${LNAME(gateLevel())}.`);return}
+  Q=buildTest(l);qi=0;sess={mode:'test',level:l,graded:new Set(),start:Date.now(),answers:[]};
+  if(!Q.length){toast('Für diese Stufe gibt es noch keine Testfragen.');sess=null;return}
+  Q.push({k:'tdone'});openSheet();show();
+}
+function testCard(q){
+  const b=$('#sbody');
+  const answer=(ok,given)=>{sess.answers.push({q,ok,given});next()};
+  b.innerHTML=`<div class="qkind">Abschlusstest ${LNAME(sess.level)} · ${esc(q.label)}</div><div class="deck"><div class="face">${q.prompt}</div></div>`+
+    (q.type==='type'?`<input class="txt" id="inp" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="in Romaji tippen" aria-label="Lesung in Romaji"><div class="row"><button class="btn pri" id="tgo">Weiter</button><button class="btn" id="tskip">Weiß ich nicht</button></div>`
+    :`<div class="opts">${q.opts.map((o,i)=>`<button class="opt" data-o="${i}"><span class="n" aria-hidden="true">${i+1}</span><span${q.jp?' class="jp" lang="ja"':''}>${esc(o)}</span></button>`).join('')}</div><button class="btn" id="tskip">Weiß ich nicht</button>`)+
+    `<p class="small mute" style="text-align:center;margin:0">Im Test gibt es keine Hilfe. Die Lösungen siehst du am Ende.</p>`;
+  if(q.type==='type'){const inp=$('#inp');setTimeout(()=>inp.focus(),30);
+    const go=()=>{const a=inp.value.trim().toLowerCase();if(!a)return inp.focus();answer(q.ans.includes(a),a)};
+    $('#tgo').onclick=go;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go()}}}
+  else b.querySelectorAll('[data-o]').forEach(o=>o.onclick=()=>{const v=q.opts[+o.dataset.o];answer(v===q.ans,v)});
+  $('#tskip').onclick=()=>answer(false,'');
+}
+const GRADE_MSG={'A+':'Perfekt! Das sitzt wirklich.','A':'Sehr stark! Fast alles richtig.','B+':'Gut gemacht, du hast bestanden.','B':'Bestanden! Ein paar Lücken gibt es noch, schau sie dir unten an.',
+  'C':'Knapp daneben. Übe deine Fehler und versuch es dann nochmal.','D':'Noch nicht sicher genug. Übe deine Fehler und wiederhole ein paar Tage, dann nochmal.',
+  'E':'Da fehlt noch einiges. Mach ein paar Tage lang deine Wiederholungen, dann versuch es wieder.','F':'Das sitzt noch nicht. Geh die Lektionen dieser Stufe in Ruhe nochmal durch.','F-':'Fang die Stufe am besten nochmal in Ruhe an. Schritt für Schritt klappt das!'};
+function testDone(){
+  const s=sess,l=s.level,a=s.answers,n=a.length,ok=a.filter(x=>x.ok).length,pct=Math.round(ok/n*100),g=gradeOf(pct),pass=pct>=PASS_PCT;
+  S.tests=S.tests||{};const t=S.tests[l]||{n:0},first=pass&&!t.ok;
+  t.n++;t.last={g,pct,at:Date.now()};if(t.bestPct==null||pct>t.bestPct){t.best=g;t.bestPct=pct}if(pass)t.ok=true;S.tests[l]=t;
+  // Fehler kommen sofort in die Wiederholung
+  const wrong=a.filter(x=>!x.ok),chs=new Set();
+  for(const w of wrong){const id=w.q.id;if(S.srs[id]){const r=schedule(S.srs[id],1,Date.now());r[2]=Date.now();S.srs[id]=r;chs.add(chunkOf(id))}}
+  chs.forEach(touch);touch('meta');logDay('min',Math.max(1,Math.round((Date.now()-s.start)/60000)));
+  const nx=nextLevel(l);
+  $('#sbody').innerHTML=`<div class="done-pic"><div class="hanko grade ${pass?'stamp':'fail'}" aria-label="Note ${g}">${esc(g)}</div>
+    <h1 style="justify-content:center">${pass?'Bestanden!':'Nicht bestanden'}</h1>
+    <p class="mute" style="margin:0 auto">${ok} von ${n} richtig · ${pct} %${pass?'':` · zum Bestehen brauchst du mindestens ${PASS} (${PASS_PCT} %)`}</p></div>
+    <div class="card"><p style="margin:0">${esc(GRADE_MSG[g])}${first?(nx!=null?` <b>${LNAME(nx)} ist jetzt freigeschaltet.</b>`:' <b>Du hast alle Stufen gemeistert!</b>'):''}</p>${chs.size?`<p class="small mute" style="margin:8px 0 0">Deine Fehler sind ab sofort in den Wiederholungen.</p>`:''}</div>
+    ${wrong.length?`<h2>Deine Fehler</h2><div class="list">${wrong.map(w=>`<div class="item terr"><span style="font-size:17px;font-weight:700">${esc(w.q.sol)}</span><span class="small mute">Deine Antwort: ${w.given?esc(w.given):'keine'}</span></div>`).join('')}</div>`:''}
+    <div class="row" style="flex-direction:column;align-items:stretch">${!pass&&wrong.length?'<button class="btn pri tap" id="tpr" style="min-height:52px">Fehler jetzt üben</button>':''}
+    ${pass?'':'<button class="btn tap" id="tre">Test nochmal machen</button>'}<button class="btn ${pass?'pri':''} tap" id="go" style="min-height:52px">Zurück zu Momo</button></div>`;
+  $('#go').onclick=closeSheet;
+  const re=$('#tre');if(re)re.onclick=()=>startTest(l);
+  const pr=$('#tpr');if(pr)pr.onclick=()=>{
+    const ids=[...new Set(wrong.map(w=>w.q.id))];Q=[];qi=0;sess={mode:'rev',graded:new Set(),start:Date.now(),ok:0,n:0};
+    const fr=ids.filter(id=>!isLearned(id));fr.forEach(id=>Q.push({k:'lesson',id}));
+    shuffle(ids.slice()).forEach(id=>Q.push({k:'quiz',id,fresh:!isLearned(id)}));Q.push({k:'done'});show()};
+}
+const LOCK_I='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+function testItem(l){
+  const t=S.tests&&S.tests[l],ok=passed(l),open=unlocked(l),done=levelDone(l),ids=ORDER[l],left=ids.filter(id=>!isLearned(id)).length;
+  const st=ok?`Bestanden mit ${esc(t.best)} · ${t.n} ${t.n===1?'Versuch':'Versuche'}`:!open?`Gesperrt, bis ${LNAME(gateLevel())} bestanden ist`:
+    t?`Letzter Versuch: ${esc(t.last.g)} (${t.last.pct} %) · mindestens ${PASS} nötig`:done?`Bereit! Mindestens ${PASS} zum Bestehen`:`Noch ${left} Inhalte offen · du kannst ihn schon vorziehen`;
+  const icon=ok?`<span class="tg stamp">${esc(t.best)}</span>`:open?`<span class="tg open" lang="ja">試</span>`:`<span class="tg lk">${LOCK_I}</span>`;
+  const btn=!open?'':`<button class="btn sm ${!ok&&done?'pri':''} tap" data-test="${l}">${ok?'Nochmal':t?'Wiederholen':done?'Starten':'Vorziehen'}</button>`;
+  return `<article class="titem${!ok&&open&&done?' due':''}">${icon}<span class="ut"><b>Abschlusstest ${LNAME(l)}</b><span>${st}</span></span>${btn}</article>`;
+}
+function testBanner(l){return `<button class="next tap tbanner" data-test="${l}"><span class="sq" lang="ja" aria-hidden="true">試</span><span class="tx"><small>Abschlusstest wartet</small><b>${LNAME(l)} abschließen</b><span class="small">Mit mindestens ${PASS} geht es ${nextLevel(l)!=null?'mit '+LNAME(nextLevel(l))+' weiter':'zum Ziel'}.</span></span><span class="play" aria-hidden="true">${PLAY}</span></button>`}
+function testsHtml(){
+  return `<section class="card"><h2 style="margin:0 0 6px">So funktionieren die Tests</h2><p class="small" style="margin:0 0 10px;color:var(--body)">Am Ende jeder Stufe wartet ein Abschlusstest mit 30 bis 40 Fragen, zufällig aus der ganzen Stufe. Erst wenn du mindestens <b>${PASS}</b> schaffst, kommen neue Inhalte aus der nächsten Stufe. Sonst übst du deine Fehler und versuchst es nochmal, so oft du willst.</p>
+   <div class="gscale">${GRADES.map((g,i)=>`<span class="${g[1]>=PASS_PCT?'ok':''}"><b>${esc(g[0])}</b>${i===GRADES.length-1?'unter '+GRADES[i-1][1]:'ab '+g[1]} %</span>`).join('')}</div></section>
+   <div class="tlist">${LEVELS.map(testItem).join('')}</div>`;
 }
 function vKurs(){
   kursL=kursL??currentLevel();
@@ -526,11 +642,11 @@ function vKurs(){
   const stampsGot=LEVELS.filter(l=>ORDER[l].every(isLearned)).length;
   main.innerHTML=`<header><h1>Lernen <span class="yuji" lang="ja">学ぶ</span></h1><p class="sub">${stampsGot} von 6 Stufen gestempelt · Tippe auf ein Element für Details</p></header>
   <a class="next tap" href="#grundlagen" style="text-decoration:none;color:inherit"><span class="sq" lang="ja" aria-hidden="true" style="background:var(--navy)">基</span><span class="tx"><small>Schrift, Satzbau, Partikeln, Aussprache, JLPT</small><b>Grundlagen lesen</b></span><span class="play" aria-hidden="true">${PLAY}</span></a>
-  <div class="tabs" role="group" aria-label="Ansicht"><button aria-pressed="${kursV==='pfad'}" data-v="pfad">Lernpfad</button><button aria-pressed="${kursV==='alle'}" data-v="alle">Alle Inhalte</button></div>
-  <div class="seg" role="group" aria-label="Stufe">${LEVELS.map(l=>`<button aria-pressed="${l===kursL}" data-l="${l}">${LNAME(l)}</button>`).join('')}</div>
+  <div class="tabs" role="group" aria-label="Ansicht"><button aria-pressed="${kursV==='pfad'}" data-v="pfad">Lernpfad</button><button aria-pressed="${kursV==='tests'}" data-v="tests">Abschlusstests</button><button aria-pressed="${kursV==='alle'}" data-v="alle">Alle Inhalte</button></div>
+  ${kursV==='tests'?testsHtml():`<div class="seg" role="group" aria-label="Stufe">${LEVELS.map(l=>`<button aria-pressed="${l===kursL}" data-l="${l}">${LNAME(l)}</button>`).join('')}</div>
   <div class="card"><div class="barrow" style="margin:0"><span>${LNAME(kursL)}</span><div class="bar"><i style="width:${ids.length?ln/ids.length*100:0}%"></i><i style="width:${ids.length?ids.filter(isSolid).length/ids.length*100:0}%"></i></div><span>${ln} / ${ids.length}</span></div>
    <p class="small mute" style="margin:8px 0 0"><span class="dot l"></span> gelernt &nbsp; <span class="dot m"></span> gefestigt (Abstand ≥ 3 Wochen)</p></div>
-  ${kursV==='pfad'?pathHtml(kursL):`<div class="tabs" role="group" aria-label="Bereich">${subs.map(s=>`<button aria-pressed="${s[0]===kursT}" data-t="${s[0]}">${s[1]}</button>`).join('')}</div>${body}`}`;
+  ${kursV==='pfad'?pathHtml(kursL):`<div class="tabs" role="group" aria-label="Bereich">${subs.map(s=>`<button aria-pressed="${s[0]===kursT}" data-t="${s[0]}">${s[1]}</button>`).join('')}</div>${body}`}`}`;
   main.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{kursV=b.dataset.v;vKurs()});
   main.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{const i=+b.dataset.u;pathOpen[kursL]=pathOpen[kursL]===i?-1:i;vKurs()});
   main.querySelectorAll('[data-ls]').forEach(b=>b.onclick=()=>{const [i,j]=b.dataset.ls.split(':').map(Number);pathSel[kursL+':'+i]=j;vKurs()});
@@ -538,6 +654,7 @@ function vKurs(){
   main.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{kursL=b.dataset.l==='kana'?'kana':+b.dataset.l;kursT=null;vKurs()});
   main.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{kursT=b.dataset.t;vKurs()});
   main.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>detail(b.dataset.id));
+  main.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>startTest(b.dataset.test==='kana'?'kana':+b.dataset.test));
 }
 function detail(id){
   const it=ITEMS.get(id),r=rec(id);
@@ -593,7 +710,7 @@ function vFortschritt(){
   for(let i=0;i<7;i++){const x=new Date(mon);x.setDate(mon.getDate()+i);const k=x.getFullYear()+'-'+pad2(x.getMonth()+1)+'-'+pad2(x.getDate());const v=S.log[k];const ok=v&&((v.r||0)+(v.n||0))>0;const now=k===today();
     wk.push(`<div><span class="d ${ok?'ok stamp':now?'now':''}" aria-label="${['Mo','Di','Mi','Do','Fr','Sa','So'][i]}: ${ok?'gelernt':'nicht gelernt'}">${ok?`<svg width="18" height="18" viewBox="-18 -18 36 36" aria-hidden="true">${[0,72,144,216,288].map(r=>`<path d="${PETAL}" fill="currentColor" transform="rotate(${r})"/>`).join('')}</svg>`:''}</span>${['Mo','Di','Mi','Do','Fr','Sa','So'][i]}</div>`)}
   const SK={kana:'あ',5:'五',4:'四',3:'三',2:'二',1:'一'};
-  const stamps=LEVELS.map(l=>{const ids=ORDER[l],p=ids.filter(isLearned).length/ids.length,got=p>=1;return `<div><span class="st ${got?'got stamp':''}" lang="ja" style="${got?'transform:rotate(-6deg)':''}" aria-label="${LNAME(l)}: ${Math.round(p*100)} %">${SK[l]}${got?'':`<i style="height:${Math.round(p*100)}%"></i>`}</span>${LNAME(l)}<br>${Math.round(p*100)} %</div>`}).join('');
+  const stamps=LEVELS.map(l=>{const ids=ORDER[l],p=ids.filter(isLearned).length/ids.length,got=p>=1;return `<div><span class="st ${got?'got stamp':''}" lang="ja" style="${got?'transform:rotate(-6deg)':''}" aria-label="${LNAME(l)}: ${Math.round(p*100)} %">${SK[l]}${got?'':`<i style="height:${Math.round(p*100)}%"></i>`}</span>${LNAME(l)}<br>${passed(l)?'Note '+esc(S.tests[l].best):Math.round(p*100)+' %'}</div>`}).join('');
   const rows=LEVELS.map(l=>{
     const ids=ORDER[l];
     const parts=l==='kana'?[['Hiragana',ids.filter(i=>i.startsWith('h:'))],['Katakana',ids.filter(i=>i.startsWith('k:'))]]:[['Kanji',ids.filter(i=>i.startsWith('j:'))],['Vokabeln',ids.filter(i=>i.startsWith('v:'))],['Grammatik',ids.filter(i=>i.startsWith('g:'))]];
