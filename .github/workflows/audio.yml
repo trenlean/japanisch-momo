@@ -5,7 +5,9 @@ on:
   workflow_dispatch:
   push:
     paths: ['data/**', 'tools/voicevox_audio.py', '.github/workflows/audio.yml']
-concurrency: { group: audio-${{ github.ref }}, cancel-in-progress: false }
+concurrency:
+  group: audio-${{ github.ref }}
+  cancel-in-progress: false
 permissions: { contents: write }
 jobs:
   vertonen:
@@ -24,7 +26,11 @@ jobs:
       - name: Nur neue Dateien hochladen
         run: mkdir -p neu && touch neu/.keep
       - uses: actions/upload-artifact@v4
-        with: { name: audio-${{ matrix.shard }}, path: neu, retention-days: 3, include-hidden-files: true }
+        with:
+          name: audio-${{ matrix.shard }}
+          path: neu
+          retention-days: 3
+          include-hidden-files: true
   einchecken:
     needs: vertonen
     if: always()
