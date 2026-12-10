@@ -173,12 +173,23 @@ function streak(){let n=0;const d=new Date(Date.now()-4*HOUR);const has=k=>{cons
   return n}
 
 /* ---------- Audio ---------- */
-let jaVoice=null;
-function pickVoice(){try{const vs=speechSynthesis.getVoices();jaVoice=vs.find(v=>/^ja[-_]JP/i.test(v.lang)&&/google|kyoko|otoya|nanami|haruka/i.test(v.name))||vs.find(v=>/^ja/i.test(v.lang))||null}catch(e){}}
-if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+let jaVoice=null,jaVoices=[];
+/* Stimmen nach Qualität sortieren: neuronale/Online-Stimmen zuerst, alte Kompakt-Stimmen zuletzt */
+function voiceScore(v){const n=v.name||'';let s=0;
+  if(/natural|neural|online/i.test(n))s+=60;            // Edge/Windows: „Microsoft Nanami Online (Natural)“
+  if(/premium/i.test(n))s+=55;if(/enhanced|erweitert|verbessert/i.test(n))s+=45; // iOS: heruntergeladene Stimmen
+  if(/google/i.test(n))s+=40;                           // Android/Chrome: „Google 日本語“
+  if(/nanami|keita|aoi|daichi|mayu|naoki|shiori/i.test(n))s+=20;
+  if(/o-ren|kyoko|otoya|hattori|haruka|ayumi|ichiro|sayaka/i.test(n))s+=10;
+  if(/compact|espeak/i.test(n))s-=50;if(!v.localService)s+=5;if(/^ja[-_]JP/i.test(v.lang))s+=3;return s}
+function pickVoice(){try{jaVoices=speechSynthesis.getVoices().filter(v=>/^ja/i.test(v.lang)).sort((a,b)=>voiceScore(b)-voiceScore(a));
+  const want=S&&S.set&&S.set.voice;jaVoice=(want&&jaVoices.find(v=>v.voiceURI===want))||jaVoices[0]||null}catch(e){}}
+if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;setTimeout(pickVoice,800)}
+const voiceRate=()=>(S&&S.set&&S.set.rate)||.9;
 async function speak(text,rate=1){
-  text=String(text).replace(/[\[\]]/g,'');
-  if(window.speechSynthesis&&jaVoice){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.voice=jaVoice;u.rate=rate;speechSynthesis.speak(u);return}
+  text=String(text).replace(/[\[\]]/g,'');rate=rate*voiceRate();
+  if(window.speechSynthesis&&!jaVoice)pickVoice();
+  if(window.speechSynthesis&&jaVoice){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=jaVoice.lang||'ja-JP';u.voice=jaVoice;u.rate=rate;u.pitch=1;speechSynthesis.speak(u);return}
   const t=await cu('tts');
   if(t){try{await t.speak(text,{language:'ja',rate:Math.max(.7,Math.min(1.5,rate))})}catch(e){if(e&&e.code==='not_granted')toast('Sprachausgabe ist ausgeschaltet')}return}
   if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=rate;speechSynthesis.speak(u);return}
@@ -612,6 +623,9 @@ function vFortschritt(){
    <label class="set"><span>Neue Inhalte pro Tag</span><select class="sel" id="perDay">${[5,10,15,20,30,40].map(n=>`<option ${S.set.perDay===n?'selected':''}>${n}</option>`).join('')}</select></label>
    <label class="set"><span>Neue Inhalte aus</span><select class="sel" id="lvl"><option value="auto">Automatisch (${LNAME(currentLevel())})</option>${LEVELS.map(l=>`<option value="${l}" ${String(S.set.level)===String(l)?'selected':''}>${LNAME(l)}</option>`).join('')}</select></label>
    <label class="set"><span>Momo spricht<small>Aussprache automatisch abspielen</small></span><input type="checkbox" class="switch" id="auto" ${S.set.auto?'checked':''}></label>
+   <label class="set"><span>Stimme<small>${jaVoices.length?'Oben stehen die deutlichsten':'Keine japanische Stimme gefunden'}</small></span><select class="sel" id="voice">${jaVoices.map(v=>`<option value="${esc(v.voiceURI)}" ${jaVoice&&jaVoice.voiceURI===v.voiceURI?'selected':''}>${esc(v.name.replace(/^Microsoft /,''))}</option>`).join('')||'<option>Standard</option>'}</select></label>
+   <label class="set"><span>Sprechtempo</span><select class="sel" id="rate">${[[.7,'Langsam'],[.8,'Etwas langsamer'],[.9,'Deutlich (Standard)'],[1,'Normal']].map(([r,n])=>`<option value="${r}" ${voiceRate()===r?'selected':''}>${n}</option>`).join('')}</select></label>
+   <div class="set"><span>Probe<small>Kurzer Satz mit der gewählten Stimme</small></span><button class="btn" id="vTest" type="button">Anhören</button></div>
    <label class="set"><span>Erinnerungen<small>${remindOn()?'Momo meldet sich, solange du heute noch nicht gelernt hast':isIOS()&&!standalone()?'Auf dem iPhone erst zum Home-Bildschirm hinzufügen':'Momo erinnert dich übers Handy ans Lernen'}</small></span><input type="checkbox" class="switch" id="rem" ${remindOn()?'checked':''}></label>
    <label class="set" id="remRow" ${remindOn()?'':'hidden'}><span>Wie oft</span><select class="sel" id="remT"><option value="4" ${((S.set.remind&&S.set.remind.mode)||4)==4?'selected':''}>Über den Tag verteilt</option><option value="1" ${(S.set.remind&&S.set.remind.mode)==1?'selected':''}>Einmal abends</option></select></label>
    <label class="set"><span>Umgekehrt abfragen<small>Vokabeln auch Deutsch → Japanisch</small></span><input type="checkbox" class="switch" id="rev" ${S.set.rev?'checked':''}></label>
@@ -623,6 +637,9 @@ function vFortschritt(){
   $('#perDay').onchange=e=>{S.set.perDay=+e.target.value;touch('meta')};
   $('#lvl').onchange=e=>{S.set.level=e.target.value==='auto'||e.target.value==='kana'?e.target.value:+e.target.value;touch('meta');vFortschritt()};
   $('#auto').onchange=e=>{S.set.auto=e.target.checked;touch('meta')};
+  $('#voice').onchange=e=>{S.set.voice=e.target.value;touch('meta');pickVoice();speak('こんにちは。わたしはモモです。')};
+  $('#rate').onchange=e=>{S.set.rate=+e.target.value;touch('meta');speak('こんにちは。わたしはモモです。')};
+  $('#vTest').onclick=()=>speak('こんにちは。わたしはモモです。いっしょに日本語を勉強しましょう。');
   $('#rem').onchange=async e=>{const box=e.target;box.disabled=true;if(box.checked){const ok=await remindEnable(+$('#remT').value);if(ok)toast('Erinnerungen sind an. Momo meldet sich!');}else{await remindDisable();toast('Erinnerungen sind aus')}vFortschritt()};
   $('#remT').onchange=async e=>{if(remindOn()&&await remindEnable(+e.target.value))toast(e.target.value==='1'?'Momo meldet sich nur noch abends':'Momo meldet sich über den Tag verteilt')};
   $('#rev').onchange=e=>{S.set.rev=e.target.checked;if(S.set.rev){let n=0;for(const v of VOCAB)if(S.srs[v.id]&&!S.srs['r:'+v.id]){S.srs['r:'+v.id]=[W[2],D0(3),dayStart()+DAY+(n++%7)*DAY,Date.now(),0,0]}['n5','n4','n3','n2','n1'].forEach(touch)}touch('meta')};
